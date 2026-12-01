@@ -3,20 +3,15 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cam-framework"
+name = "project-ultima"
 version = "0.1.0"
-description = "Modular 5-Axis Additive Manufacturing CAM Framework"
-authors = [
-    {name = "Your Name", email = "your.email@example.com"}
-]
+description = "Modular 5-axis FDM CAM pipeline"
 dependencies = [
     "pydantic>=2.0.0",
     "numpy>=1.24.0",
     "trimesh>=3.23.0",
     "shapely>=2.0.0",
     "jinja2>=3.1.2",
-    "matplotlib>=3.7.0",
-    "plotly>=5.14.0",
     "networkx>=3.0",
     "scipy>=1.10",
     "PyQt6>=6.0",

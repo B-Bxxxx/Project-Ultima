@@ -1,78 +1,44 @@
-import pytest
-import os
+"""The same toolpath solved by a trunnion table and by a swivel head."""
 import json
-from src.pipeline_cli import run_stage1, run_stage2, run_stage3
-from src.common.schemas import MachineTrajectory
+
+import pytest
+import trimesh
+
+from src.common.schemas import MachineConfig, MinimalPrintProfile
+from src.stage1_slicer.registry import PluginRegistry
+from src.stage2_toolpath.contour_generator import StandardToolpathGenerator
+from src.stage3_kinematics.refine import solve_refined
+from src.stage3_kinematics.registry import KinematicsRegistry
+import src.stage3_kinematics.head_solver      # noqa: F401  (registers the solver)
+import src.stage3_kinematics.trunnion_solver  # noqa: F401
+
 
 @pytest.fixture(scope="module")
-def setup_multi_kinematics():
-    os.makedirs("tests/output", exist_ok=True)
+def toolpath():
+    # one layer tilted by 45 degrees
+    params = {"strategy": "progressive_tilt", "layer_height": 5.0, "start_z": 0.0, "end_z": 5.0,
+              "start_tilt_deg": 45.0, "end_tilt_deg": 45.0}
+    model = PluginRegistry.get_plugin("universal_field_slicer")().slice(trimesh.creation.cylinder(radius=10, height=10), params)
+    with open("config/print_profile.json") as f:
+        profile = MinimalPrintProfile(**json.load(f))
+    return StandardToolpathGenerator().generate_toolpath(model, profile)
 
-    # 1. Configs
-    slicer_cfg = {
-        "strategy": "progressive_tilt",
-        "layer_height": 5.0,
-        "start_z": 0.0,
-        "end_z": 5.0,
-        "start_tilt_deg": 45.0,
-        "end_tilt_deg": 45.0
-    }
-    with open("tests/output/test_mk_slicer.json", "w") as f:
-        json.dump(slicer_cfg, f)
 
-    run_stage1("universal_field_slicer", "tests/output/test_mk_slicer.json", "tests/output/test_mk_s1.json")
-    run_stage2("tests/output/test_mk_s1.json", "config/print_profile.json", "tests/output/test_mk_s2.json")
-    yield
+def _solve(toolpath, topology, pivot_z):
+    cfg = {"kinematic_topology": topology, "kinematic_chain": "Generic", "pivot_offset_x": 0.0, "pivot_offset_y": 0.0,
+           "pivot_offset_z": pivot_z, "eccentricity_x": 0.0, "eccentricity_y": 0.0,
+           "b_axis_min": -90.0, "b_axis_max": 90.0, "c_axis_min": -36000.0, "c_axis_max": 36000.0}
+    solver = KinematicsRegistry.get_solver(topology)()
+    return solve_refined(solver, toolpath, MachineConfig(**cfg))
 
-def test_multi_kinematics_trunnion(setup_multi_kinematics):
-    cfg = {
-        "kinematic_topology": "trunnion_table_xyzbc",
-        "kinematic_chain": "Generic",
-        "pivot_offset_x": 0.0,
-        "pivot_offset_y": 0.0,
-        "pivot_offset_z": 100.0,
-        "eccentricity_x": 0.0,
-        "eccentricity_y": 0.0,
-        "b_axis_min": -90.0,
-        "b_axis_max": 90.0,
-        "c_axis_min": -36000.0,
-        "c_axis_max": 36000.0
-    }
-    with open("tests/output/test_mk_cfg_trun.json", "w") as f:
-        json.dump(cfg, f)
 
-    run_stage3("tests/output/test_mk_s2.json", "tests/output/test_mk_cfg_trun.json", "tests/output/test_mk_s3_trun.json")
-    traj = MachineTrajectory.from_json_file("tests/output/test_mk_s3_trun.json")
-
-    # Just verify it solved cleanly
+def test_multi_kinematics_trunnion(toolpath):
+    traj = _solve(toolpath, "trunnion_table_xyzbc", 100.0)
     assert len(traj.states) > 0
-    state = traj.states[-1]
+    assert traj.states[-1].b == pytest.approx(45.0, abs=0.1)     # the table tilts by 45 degrees
 
-    # It should have tilted 45 deg
-    assert state.b == pytest.approx(45.0, abs=0.1)
 
-def test_multi_kinematics_head(setup_multi_kinematics):
-    cfg = {
-        "kinematic_topology": "swivel_head_xyzbc",
-        "kinematic_chain": "Generic",
-        "pivot_offset_x": 0.0,
-        "pivot_offset_y": 0.0,
-        "pivot_offset_z": 50.0,
-        "eccentricity_x": 0.0,
-        "eccentricity_y": 0.0,
-        "b_axis_min": -90.0,
-        "b_axis_max": 90.0,
-        "c_axis_min": -36000.0,
-        "c_axis_max": 36000.0
-    }
-    with open("tests/output/test_mk_cfg_head.json", "w") as f:
-        json.dump(cfg, f)
-
-    run_stage3("tests/output/test_mk_s2.json", "tests/output/test_mk_cfg_head.json", "tests/output/test_mk_s3_head.json")
-    traj = MachineTrajectory.from_json_file("tests/output/test_mk_s3_head.json")
-
+def test_multi_kinematics_head(toolpath):
+    traj = _solve(toolpath, "swivel_head_xyzbc", 50.0)
     assert len(traj.states) > 0
-    state = traj.states[-1]
-    # Tool normal is defined negatively usually for head?
-    # Regardless it should not be zero tilt
-    assert state.b > 0.0
+    assert traj.states[-1].b > 0.0                               # the head is tilted, not upright
