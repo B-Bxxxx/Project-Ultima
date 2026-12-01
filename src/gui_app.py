@@ -47,7 +47,7 @@ from src.stage3_kinematics.registry import KinematicsRegistry
 from src.stage4_postproc.klipper_postproc import Klipper5AxisPostProcessor
 
 
-# The settings column scrolls with the wheel, so spin boxes, combo boxes and sliders ignore it (no value change while scrolling).
+# spin boxes, combo boxes and sliders ignore the wheel, so scrolling the settings changes no value
 logger = logging.getLogger(__name__)
 
 class _NoWheel:
@@ -1645,8 +1645,12 @@ class MainWindow(QMainWindow):
                 f.write(self.gcode)
 
 
-if __name__ == "__main__":
+def main():
     app = QApplication(sys.argv)
     win = MainWindow()
     win.show()
     sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

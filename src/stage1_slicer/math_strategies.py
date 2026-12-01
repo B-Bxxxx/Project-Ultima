@@ -12,7 +12,7 @@ class BaseSlicingStrategy(ABC):
     def __init__(self, params: Dict[str, Any] = None):
         if params is None: params = {}
         self.transition_height = params.get("transition_height", 0.0)
-        # Function origin: functions are written relative to the centre of the part footprint, so moving the part does not change the slice.
+        # function origin: the centre of the part footprint, so moving the part does not change the slice
         self.origin_x = float(params.get("origin_x", 0.0) or 0.0)
         self.origin_y = float(params.get("origin_y", 0.0) or 0.0)
 

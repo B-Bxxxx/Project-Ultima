@@ -242,7 +242,7 @@ class CheckTab(QWidget):
             feat = self._feat_arr[idx]
             keep = (feat != "travel") & (np.isin(feat, list(vis)) | ~np.isin(feat, list(KNOWN)))
         idx = idx[keep]
-        # Thinning must not change while the print advances (a changing stride makes the picture shimmer): it depends on the whole print only.
+        # the thinning depends on the whole print only, so the picture does not shimmer
         stride = len(rc.part) // MOTION_MAX_SEGMENTS + 1
         if stride > 1:
             idx = idx[idx % stride == 0]
@@ -327,7 +327,7 @@ class CheckTab(QWidget):
             self._clear_base()
             self._items = []
         else:
-            # Complete layers are cached in chunks; only the new chunk is drawn when the head advances. The unfinished chunk is redrawn each frame.
+            # finished layers are cached in chunks; the unfinished chunk is redrawn each frame
             cut = (head_layer // BASE_CHUNK) * BASE_CHUNK
             key = (id(rc), self.cmb_frame.currentIndex(), mark, self.tol.value(), a, frozenset(vis))
             if self._base is None or self._base[0] != key or self._base[2] > cut:

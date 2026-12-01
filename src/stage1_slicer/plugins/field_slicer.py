@@ -69,7 +69,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
         metadata["strategy"] = strategy_name
         metadata.update(strategy.get_resolved_params())
 
-        # drop contour points that move the outline less than tol (mm); external_field stays dense (Stage 2 rebuilds f from the points)
+        # drop contour points that move the outline less than tol (mm); external_field stays dense
         tol = float(parameters.get("contour_tolerance", 0.0 if strategy_name == "external_field" else 0.005))
         layers = []
 
@@ -160,7 +160,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
         """
         Converts unordered line segments (N, 2, 3) into ordered SpatialContours.
         """
-        # Segments to polylines by tracing; every segment is used once. (find_cycle fails on degree > 2 nodes and zero-length edges.)
+        # trace segments into polylines; every segment is used once
         precision = 4
         exact = {}
         adj = {}
