@@ -35,10 +35,7 @@ class UniversalMathSlicerPlugin(BaseSlicerPlugin):
         ]
 
     def slice(self, geometry: Any, parameters: Dict[str, Any]) -> UniversalSlicedModel:
-        """
-        geometry is unused for math slicer; it relies entirely on mathematical generation.
-        Here we implement a parametric helical cylinder as a baseline example.
-        """
+        """geometry is unused; builds a parametric helical cylinder as a baseline example."""
         radius = parameters.get("radius", 20.0)
         height = parameters.get("height", 50.0)
         layer_height = parameters.get("layer_height", 0.2)
@@ -67,8 +64,7 @@ class UniversalMathSlicerPlugin(BaseSlicerPlugin):
                 x = radius * np.cos(t)
                 y = radius * np.sin(t)
 
-                # Z increases throughout the layer if it's a helix (vase mode)
-                # If pitch=0, it's a flat layer
+                # z rises along the layer for a helix (vase mode); pitch 0 = flat layer
                 z_offset = (i / segments) * pitch
                 z = base_z + z_offset
 
@@ -77,10 +73,7 @@ class UniversalMathSlicerPlugin(BaseSlicerPlugin):
                 # Base outward radial normal
                 nx, ny, nz = x / radius, y / radius, 0.0
 
-                # Apply tool tilt:
-                # Vertical normal is [0, 0, 1] (when tilt=0)
-                # Radial normal is [nx, ny, 0] (when tilt=90)
-                # Blended normal N = sin(tilt)*[nx, ny, 0] + cos(tilt)*[0, 0, 1]
+                # tool tilt: N = sin(tilt) * radial [nx, ny, 0] + cos(tilt) * vertical [0, 0, 1]
                 i = sin_tilt * nx
                 j = sin_tilt * ny
                 k = cos_tilt

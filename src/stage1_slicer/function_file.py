@@ -63,7 +63,7 @@ class FunctionSpec:
             return "centerline"
         return "tilt" if self.tilt_x_deg is not None else ("grid" if self.data_file is not None else "expression")
 
-    # ----------------------------------------------------------------------------- build / check
+    # build / check
     @classmethod
     def from_dict(cls, d: Any, base_dir: str = "", source: str = "") -> "FunctionSpec":
         where = f"{os.path.basename(source)}: " if source else ""
@@ -150,7 +150,7 @@ class FunctionSpec:
             if self.parameters:
                 raise FunctionFileError(f'{where}a "data_file" function has no parameters')
 
-    # ----------------------------------------------------------------------------------- use
+    # use
     def defaults(self) -> Dict[str, Any]:
         return {n: p.default for n, p in self.parameters.items()}
 

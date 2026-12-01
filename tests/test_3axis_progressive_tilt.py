@@ -34,8 +34,7 @@ def test_3axis_progressive_tilt_adaptive_extrusion():
             for pt in contour.points:
                 assert pt[2] >= -1e-5
 
-    # Check adaptive thicknesses: the points furthest from pivot_y should have the largest thickness
-    # pivot is at y_min (-10)
+    # points furthest from pivot_y (y_min = -10) have the largest thickness
     outer_pts = [(pt, c_top.thicknesses[i]) for i, pt in enumerate(c_top.points) if pt[1] > -8.0]
     inner_pts = [(pt, c_top.thicknesses[i]) for i, pt in enumerate(c_top.points) if pt[1] < -9.5]
 
@@ -70,8 +69,7 @@ def test_3axis_progressive_tilt_adaptive_extrusion():
     postproc = Klipper5AxisPostProcessor()
     gcode = postproc.generate_gcode(mach_traj, profile)
 
-    # Assert B and C coordinates are omitted because include_rotary_axes is False
-    # Check that " B0" or similar does not exist in standard G-code lines
+    # B and C are omitted because include_rotary_axes is False
     for line in gcode.split('\n'):
         if line.startswith('G0 ') or (line.startswith('G1 ') and ' X' in line):
             assert " B" not in line

@@ -31,7 +31,7 @@ def _params(base, **extra):
     return p
 
 
-# -- refine_adaptive -------------------------------------------------------------------------
+# refine_adaptive
 def _sin_error(A, B):
     f = lambda x: np.sin(2.0 * x)
     e = np.zeros(len(A))
@@ -95,7 +95,7 @@ def test_legacy_uniform_refinement_is_kept():
     assert L.max() <= 3.0 + 1e-9
 
 
-# -- batch == scalar -------------------------------------------------------------------------
+# batch == scalar
 @pytest.mark.parametrize("name", ["Rounded ridge", "Wave", "Conical"])
 def test_batch_methods_equal_the_scalar_ones(name):
     s = build_strategy("custom_expr", _annulus(), _params(FUNCS[name].to_slicer_params({})))
@@ -124,7 +124,7 @@ def test_default_batch_fallback_for_other_strategies():
     assert np.allclose(s.thicknesses_at(pts, 2), [s.compute_thickness(tuple(p), 2) for p in pts])
 
 
-# -- high-resolution meshes -----------------------------------------------------------------
+# high-resolution meshes
 def _slice(mesh, base, **extra):
     return PluginRegistry.get_plugin("universal_field_slicer")().slice(mesh, _params(base, **extra))
 

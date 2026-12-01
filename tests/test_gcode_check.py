@@ -23,7 +23,7 @@ def machine(path):
 TRUNNION = os.path.join(MACHINES, "trunnion_5axis.json")
 
 
-# ------------------------------------------------------------- parser
+# parser
 def test_parser_markers_relative_mode_and_skips():
     text = """;LAYER:3
 ; TYPE: outer_wall
@@ -45,7 +45,7 @@ G1 X9 F600
     assert any("G2" in w for w in warns)
 
 
-# ------------------------------------------------------------- firmware-style interpolation
+# firmware-style interpolation
 def test_half_circle_is_found():
     """C turns 0 -> -180 while B ~ 0 and the nozzle is 10 mm from the C axis: the nozzle draws a half circle."""
     solver, cfg, _ = machine(TRUNNION)
@@ -81,7 +81,7 @@ def test_non_rotary_machine_warns_about_rotary_words():
     assert any("no rotary axes" in w for w in rc.warnings)
 
 
-# ------------------------------------------------------------- agreement with the pipeline
+# agreement with the pipeline
 @pytest.mark.parametrize("path,rotary", [(TRUNNION, "BC"),
                                          (os.path.join(EXPERIMENTAL, "nested_trunnion_5axis.json"), "BC"),
                                          (os.path.join(EXPERIMENTAL, "nested_swivel_head_5axis.json"), "BC"),
@@ -103,7 +103,7 @@ def test_refined_gcode_has_no_deviation_but_unrefined_has(path, rotary):
     assert rc2.deviation[feed2].max() > 0.2                               # the checker sees what refine repairs
 
 
-# ------------------------------------------------------------- GUI tab
+# GUI tab
 def test_check_tab_loads_and_draws():
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PyQt6.QtWidgets import QApplication

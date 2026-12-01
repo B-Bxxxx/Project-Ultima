@@ -26,7 +26,7 @@ def win(monkeypatch):
     return _window(monkeypatch)
 
 
-# -- the file format ---------------------------------------------------------------------------
+# the file format
 @pytest.mark.parametrize("data,message", [
     ([], "JSON object"),
     ({"format": "x", "version": 1}, "not a project file"),
@@ -63,7 +63,7 @@ def test_unreadable_or_broken_files_are_reported(tmp_path):
         project_file.load_project(str(tmp_path / "missing.json"))
 
 
-# -- GUI round trip -----------------------------------------------------------------------------------
+# GUI round trip
 def _change_everything(w):
     w.geom_combo.setCurrentText("Hollow Cylinder")
     w.cyl_r.setValue(18.0)
@@ -163,7 +163,7 @@ def test_not_a_project_file_is_refused_with_a_message(win, tmp_path):
     assert "not a project file" in win.lbl_project.text()
 
 
-# -- the transition mode in the GUI -----------------------------------------------------------------
+# the transition mode in the GUI
 def test_ramp_mode_is_off_by_default_and_runs_the_whole_pipeline_when_selected(win):
     assert win.mode_combo.currentText() == "standard"
     assert win._mode_params() == {} and not win.ramp_h_spin.isVisibleTo(win)

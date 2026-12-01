@@ -1,37 +1,16 @@
 """
-Ramp transition mode ("transition_mode": "ramp") for expression / data-file functions.
+Ramp transition mode (transition_mode = "ramp") for expression / data-file functions.
 
-Standard mode blends the function in over `transition_height` (w = 0 -> 1). That is impossible when the
-function has to be reached within a few millimetres: the layer thickness h * (1 - w' f) leaves the printable
-band. The ramp mode does not blend at all:
+Standard mode blends the function in over transition_height, which fails when the function value is large.
+Ramp mode does not blend:
+  * the part is printed planar from the bed up to the function surface with partial ramp layers (0 .. K-1),
+    which exist only where the surface of the first full layer is at least ramp_min_gap above them;
+  * from layer K on every layer follows the function exactly (w = 1, constant thickness).
 
-  * the part is printed PLANAR from the bed up to the function surface, with partial layers of
-    `ramp_layer_height` (ramp layers 0 .. K-1): ramp layer k exists only where the function surface of
-    the first full layer lies at least `ramp_min_gap` above its top;
-  * from layer K on every layer follows the function exactly (w = 1, constant thickness h). The lowest
-    point of the first full layer sits one layer height above the bed.
+With ramp_contact_only (default) the ramp is built only under the bed-contact surface (ramp_footprint, WKT).
+Pre-layers (K .. K+P-1) are partial function layers outside the footprint, for material below the first full
+layer. Layer indices are global: ramp, pre-layers, then full layers. Standard mode is untouched.
 
-The first full layer rests on the stair-stepped top of the ramp layers, so its thickness varies between
-`ramp_min_gap` and `ramp_min_gap + ramp_layer_height` (closed form, `first_gap`). Layer indices are global:
-0 .. K-1 ramp layers, K .. K+n-1 full layers. The standard mode is untouched.
-
-By default (`ramp_contact_only`) the ramp is built only under the BED-CONTACT surface of the part (its
-cross-section just above the bed). Where the function surface runs over a part of the model that does not
-touch the bed (an overhang), there is no ramp: the first full layer follows the function directly (nominal
-thickness, nothing below it). The contact footprint is stored in the metadata (`ramp_footprint`, WKT).
-
-Material outside the footprint that lies BELOW the first full layer (e.g. a slab overhanging the foot) would
-be lost, so the function layers also exist before the first full layer: the PRE-LAYERS (layer indices
-K .. K+P-1, constant thickness, full w = 1). A pre-layer is a partial function layer: it exists only outside
-the footprint and only where its surface is at least one layer height above the bed, so it grows outward from
-the foot, each layer resting on the previous one. Global indices: 0 .. K-1 ramp, K .. K+P-1 pre-layers,
-K+P first full layer, then the rest. `first_z` is the surface level of the first full layer; the base
-class's `start_z` is lowered by P layers so the common maths stays unchanged.
-
-The first full layer touches the bed (one layer height above it) at the FARTHEST point of the footprint, not
-of the whole mesh: with `ramp_contact_only` the ramp is the small wedge under that layer. Every function layer
-whose surface still dips below the bed somewhere outside the footprint (z' < `clear_z`) is clipped to the
-region where it is at least one layer height above the bed.
 """
 import logging
 from typing import Any, Dict, Optional, Tuple
@@ -49,31 +28,27 @@ from src.stage1_slicer.math_strategies import CustomExpressionStrategy, GridFiel
 
 logger = logging.getLogger(__name__)
 
-GRID_CELL = 0.25            # mm: resolution of the ramp region grid
+GRID_CELL = 0.25  # mm: resolution of the ramp region grid
 MAX_GRID_CELLS = 4_000_000
-FOOTPRINT_EPS = 0.01        # mm above the bed: the part's cross-section there is its bed-contact surface
+FOOTPRINT_EPS = 0.01  # mm above the bed: the cross-section there is the bed-contact surface
 
 
 def contact_footprint(mesh: trimesh.Trimesh, base_z: float) -> Optional[BaseGeometry]:
-    """
-    Cross-section of the mesh just above the bed as a shapely (multi)polygon (holes by even-odd); None if it
-    cannot be found. The reason is logged (terminal), because without the footprint the ramp is built under the
-    whole part.
-    """
+    """Cross-section of the mesh just above the bed as a shapely (multi)polygon; None if not found (logged)."""
     try:
-        # plain plane/mesh segments + shapely: no trimesh.path (it needs scipy / networkx)
+        # plane/mesh segments + shapely; trimesh.path needs scipy and networkx
         segs = trimesh.intersections.mesh_plane(mesh, [0, 0, 1], [0, 0, base_z + FOOTPRINT_EPS])
         if segs is None or len(segs) == 0:
             logger.warning("Ramp: the part has no cross-section just above the bed (it touches the bed in a point or "
                            "a line only); the ramp is built under the WHOLE part.")
             return None
-        lines = shapely.ops.unary_union([LineString(np.round(np.asarray(sg)[:, :2], 5)) for sg in segs])   # snapped: shared ends must match
+        lines = shapely.ops.unary_union([LineString(np.round(np.asarray(sg)[:, :2], 5)) for sg in segs])  # snapped: shared ends must match
         merged = shapely.ops.linemerge(lines)
         geom = Polygon()
         for ring in getattr(merged, "geoms", [merged]):
             if not ring.is_ring:
                 continue
-            geom = geom.symmetric_difference(Polygon(ring).buffer(0))        # even-odd: holes cancel out
+            geom = geom.symmetric_difference(Polygon(ring).buffer(0))  # even-odd: holes cancel out
         geom = geom.buffer(0)
     except Exception as exc:
         logger.warning("Ramp: the bed-contact surface could not be computed (%s: %s); the ramp is built under the "
@@ -88,7 +63,7 @@ def contact_footprint(mesh: trimesh.Trimesh, base_z: float) -> Optional[BaseGeom
 class RampMixin:
     def __init__(self, mesh: trimesh.Trimesh, params: Dict[str, Any]):
         p = dict(params)
-        p["transition_height"] = 0.0                                    # w = 1: the full layers follow f exactly
+        p["transition_height"] = 0.0  # w = 1: full layers follow f exactly
         self.ramp_layer_height = float(p.get("ramp_layer_height", p.get("layer_height", 0.2)))
         self.ramp_min_gap = float(p.get("ramp_min_gap", 0.1))
         if self.ramp_layer_height <= 0.0:
@@ -104,7 +79,7 @@ class RampMixin:
         self._grid = None
         super().__init__(mesh, p)
         h = self.layer_height
-        if p.get("ramp_layers") is not None:                            # Stage 2 rebuild: resolved values
+        if p.get("ramp_layers") is not None:  # Stage 2 rebuild: resolved values
             self.ramp_layers = int(p["ramp_layers"])
             self.ramp_base_z = float(p["ramp_base_z"])
             if p.get("ramp_footprint"):
@@ -115,11 +90,9 @@ class RampMixin:
         elif len(self.mesh.vertices) > 0:
             self.ramp_base_z = float(self._source.bounds[0, 2])
             f = self._f(self.mesh.vertices[:, 0], self.mesh.vertices[:, 1])
-            # lowest point of the first full layer = one layer above the bed - over the CONTACT SURFACE only
-            # (the whole mesh when the ramp is built everywhere): the first function layer touches the bed at the
-            # farthest point of the footprint; everything else lies outside it and is built by the function.
+            # Lowest point of the first full layer is one layer above the bed, over the contact surface only.
             f_min, f_max = float(f.min()), float(f.max())
-            self.clear_z = self.ramp_base_z + h + f_max                  # from this z' on every layer is above the bed everywhere
+            self.clear_z = self.ramp_base_z + h + f_max  # from this z' on every layer is above the bed everywhere
             if self.ramp_contact_only:
                 self._footprint = contact_footprint(self._source, self.ramp_base_z)
                 if self._footprint is not None:
@@ -137,7 +110,7 @@ class RampMixin:
         self.num_full_layers = self._count_layers(self.start_z, self.end_z, h)
         self.num_layers = self.ramp_layers + self.num_full_layers
 
-    # -- helpers ------------------------------------------------------------------------------
+    # helpers
     def _f(self, x, y) -> np.ndarray:
         x = np.asarray(x, float)
         return np.broadcast_to(self._evaluate(x, y), x.shape).astype(float)
@@ -157,8 +130,7 @@ class RampMixin:
         return self._f(np.concatenate(xs), np.concatenate(ys))
 
     def _count_pre_layers(self) -> int:
-        """Function layers needed BEFORE the first full layer: the lowest deformed height z' = z + f of the
-        material outside the contact footprint, counted down from the first full layer."""
+        """Function layers needed before the first full layer for material outside the contact footprint."""
         if self._footprint is None:
             return 0
         pts = np.vstack([self._source.vertices, trimesh.sample.sample_surface(self._source, 20000, seed=0)[0]])
@@ -186,7 +158,7 @@ class RampMixin:
         count = np.floor((surface - self.ramp_min_gap - self.ramp_base_z) / self.ramp_layer_height + 1e-9)
         count = np.clip(count, 0, self.ramp_layers)
         gap = surface - (self.ramp_base_z + count * self.ramp_layer_height)
-        # off the contact surface there is no ramp: the layer is printed at its nominal thickness
+        # off the contact surface there is no ramp: nominal thickness
         return np.where(self._in_footprint(x, y), gap, self.layer_height)
 
     def get_resolved_params(self) -> Dict[str, Any]:
@@ -199,7 +171,7 @@ class RampMixin:
             r["ramp_footprint"] = self._footprint.simplify(0.002).wkt
         return r
 
-    # -- Stage 1 slicing hooks -----------------------------------------------------------------
+    # Stage 1 slicing hooks
     def get_slice_plane(self, layer_idx: int):
         if self._is_ramp(layer_idx):
             return [0, 0, self._ramp_top(layer_idx) - 0.5 * self.ramp_layer_height], [0, 0, 1]
@@ -218,7 +190,7 @@ class RampMixin:
             X = np.arange(b[0, 0] - 2 * cell, b[1, 0] + 2 * cell + cell, cell)
             Y = np.arange(b[0, 1] - 2 * cell, b[1, 1] + 2 * cell + cell, cell)
             XX, YY = np.meshgrid(X, Y)
-            self._grid = (X, Y, self._f(XX, YY))                        # the function on the grid
+            self._grid = (X, Y, self._f(XX, YY))  # the function on the grid
         return self._grid
 
     def _is_pre(self, layer_idx: int) -> bool:
@@ -229,29 +201,28 @@ class RampMixin:
             return self._regions[layer_idx]
         if self._is_ramp(layer_idx):
             X, Y, F = self._region_grid()
-            level = self._ramp_top(layer_idx) + self.ramp_min_gap          # the first full surface must be above this
+            level = self._ramp_top(layer_idx) + self.ramp_min_gap  # the first full surface must be above this
             region = region_polygon(
                 X, Y, self.first_z - F - level, lambda x, y: float(self.first_z - self._f(np.array(x), np.array(y)) - level))
             if self._footprint is not None and region is not None and not region.is_empty:
                 region = region.intersection(self._footprint)
         elif layer_idx >= self.ramp_layers:
-            # function layers (pre-layers and full layers): partial while their surface still dips below the bed
-            # somewhere (outside the footprint, where the function takes over from the ramp)
-            zp = self.start_z + (layer_idx - self.ramp_layers) * self.layer_height     # z' of the layer top
+            # function layers are partial while their surface still dips below the bed (outside the footprint)
+            zp = self.start_z + (layer_idx - self.ramp_layers) * self.layer_height  # z' of the layer top
             if zp >= self.clear_z - 1e-9 and not self._is_pre(layer_idx):
                 return None
             X, Y, F = self._region_grid()
-            level = self.ramp_base_z + self.layer_height                               # surface at least one layer above the bed
+            level = self.ramp_base_z + self.layer_height  # surface at least one layer above the bed
             region = region_polygon(
                 X, Y, zp - F - level, lambda x, y: float(zp - self._f(np.array(x), np.array(y)) - level))
             if self._is_pre(layer_idx) and self._footprint is not None and region is not None and not region.is_empty:
-                region = region.difference(self._footprint)                            # under the footprint the ramp is built
+                region = region.difference(self._footprint)  # under the footprint the ramp is built
         else:
             return None
         self._regions[layer_idx] = region
         return region
 
-    # -- point maps: ramp layers are planar, full layers are the standard maths shifted by K -----------
+    # point maps: ramp layers are planar, full layers are the standard maths shifted by K
     def undeform_point(self, pt, layer_idx: int):
         if self._is_ramp(layer_idx):
             return (float(pt[0]), float(pt[1]), float(pt[2]))
@@ -280,7 +251,7 @@ class RampMixin:
             return float(self.ramp_layer_height), float(self.ramp_layer_height)
         return super().layer_gaps(x, y, layer_idx, eps)
 
-    # -- batch versions --------------------------------------------------------------------------
+    # batch versions
     def undeform_points(self, pts, layer_idx: int) -> np.ndarray:
         if self._is_ramp(layer_idx):
             return np.asarray(pts, float).reshape(-1, 3).copy()

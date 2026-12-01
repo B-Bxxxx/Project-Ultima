@@ -47,9 +47,7 @@ from src.stage3_kinematics.registry import KinematicsRegistry
 from src.stage4_postproc.klipper_postproc import Klipper5AxisPostProcessor
 
 
-# The settings column scrolls with the mouse wheel. Spin boxes, combo boxes and sliders must NOT
-# react to the wheel (a value changing while the user scrolls the menu is a nasty surprise): they
-# ignore the event, which then reaches the scroll area. Keyboard and mouse editing are unchanged.
+# The settings column scrolls with the wheel, so spin boxes, combo boxes and sliders ignore it (no value change while scrolling).
 logger = logging.getLogger(__name__)
 
 class _NoWheel:
@@ -58,17 +56,13 @@ class _NoWheel:
 
 
 class QDoubleSpinBox(_NoWheel, _QDoubleSpinBox):
-    """
-    Decimal point AND decimal comma are accepted whatever the system language is. (With a Hungarian
-    locale Qt treats "." as a group separator and silently turns the typed "0.5" into 5.)
-    The value is always shown with a point, like in the JSON files.
-    """
+    """Accepts decimal point and decimal comma in any system language, and shows the value with a point."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.setLocale(QLocale.c())
         self.setGroupSeparatorShown(False)
-        self.setKeyboardTracking(False)     # commit on Enter / Tab / arrows, not on every typed digit
+        self.setKeyboardTracking(False)  # commit on Enter / Tab / arrows, not on every digit
 
     def validate(self, text, pos):
         return super().validate(text.replace(",", "."), pos)
@@ -227,10 +221,10 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(gui_theme.stylesheet())
         self.setGeometry(100, 100, 1500, 900)
 
-        self.source_mesh = None      # geometry as generated / loaded
-        self._stl_path = ""          # file of the loaded STL (stored in project files)
-        self._mesh_issues = []       # problems found when the STL was loaded (see common/mesh_check.py)
-        self.mesh = None             # source_mesh after placement (what is sliced)
+        self.source_mesh = None  # geometry as generated / loaded
+        self._stl_path = ""  # file of the loaded STL (stored in project files)
+        self._mesh_issues = []  # problems found when the STL was loaded
+        self.mesh = None  # source_mesh after placement (what is sliced)
         self.stage1_model = None
         self.stage2_traj = None
         self.stage3_traj = None
@@ -242,12 +236,12 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.setInterval(40)
         self.timer.timeout.connect(self._on_tick)
-        self._dynamic = []           # (widget, item) pairs redrawn on every layer/playback change
-        self._ranges = {}            # stage name -> (start, stop) item indices of the visible layers
+        self._dynamic = []  # (widget, item) pairs redrawn on every layer / playback change
+        self._ranges = {}  # stage name -> (start, stop) item indices of the visible layers
 
         self.init_ui()
         self.load_geometry()
-        self._check_timer = QTimer(self)                 # debounce: the probe takes a fraction of a second
+        self._check_timer = QTimer(self)  # debounce: the probe takes a moment
         self._check_timer.setSingleShot(True)
         self._check_timer.setInterval(300)
         self._check_timer.timeout.connect(self.update_transition_advice)
@@ -263,13 +257,13 @@ class MainWindow(QMainWindow):
         self.btn_step_fwd.setEnabled(False)
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
-    # ------------------------------------------------------------------------------- UI
+    # UI
     def init_ui(self):
         main_widget = QWidget()
         self.setCentralWidget(main_widget)
         layout = QHBoxLayout(main_widget)
 
-        # --- LEFT PANEL: scrollable, collapsible sections + pinned action buttons ---
+        # left panel: scrollable collapsible sections
         left_panel = QWidget()
         left_panel.setFixedWidth(430)
         left_outer = QVBoxLayout(left_panel)
@@ -302,7 +296,7 @@ class MainWindow(QMainWindow):
         self._build_view_section()
         self.sections_layout.addStretch()
 
-        # pinned actions
+        # pinned action buttons
         self.btn_run = QPushButton("Run CAM Pipeline")
         self.btn_run.setObjectName("runButton")
         self.btn_run.clicked.connect(self.run_pipeline)
@@ -315,7 +309,7 @@ class MainWindow(QMainWindow):
         left_outer.addWidget(self.lbl_metrics)
         layout.addWidget(left_panel)
 
-        # --- RIGHT PANEL ---
+        # right panel
         right = QWidget()
         right_lay = QVBoxLayout(right)
         right_lay.setContentsMargins(0, 0, 0, 0)
@@ -590,7 +584,7 @@ class MainWindow(QMainWindow):
         self.min_seg_spin = self._dspin(0.2, 0.0, 5.0, 0.05, 2)
         f.addRow("Min. segment (mm):", self.min_seg_spin)
         self.seam_spin = self._dspin(90.0, -1.0, 360.0, 15.0, 0)
-        self.seam_spin.setSpecialValueText("off")            # -1 = keep the Stage 1 start points
+        self.seam_spin.setSpecialValueText("off")  # -1 = keep the Stage 1 start points
         f.addRow("Seam direction (deg, 90 = back):", self.seam_spin)
         self.thickness_combo = QComboBox()
         self.thickness_combo.addItems(["auto", "stage1", "nozzle_axis"])
@@ -637,7 +631,7 @@ class MainWindow(QMainWindow):
         sec = self._section("6. View", expanded=True)
         f = sec.form
 
-        # one checkbox per line type; the coloured label is the legend, the description sits below it
+        # one checkbox per line type; the coloured label is the legend
         self.feature_checks = {}
         for st in FEATURE_STYLES:
             chk = QCheckBox(f"■ {st.label}")
@@ -691,7 +685,7 @@ class MainWindow(QMainWindow):
         f.addRow("Playback:", row)
         f.addRow(self.play_slider)
 
-    # ------------------------------------------------------------------ project (settings) file
+    # project (settings) file
     def _build_project_section(self):
         sec = self._section("0. Project (settings)", expanded=False)
         f = sec.form
@@ -766,12 +760,12 @@ class MainWindow(QMainWindow):
         d["geometry"]["type"] = self.geom_combo.currentText()
         d["geometry"]["stl_path"] = self._stl_path
         if self.seam_spin.value() < 0:
-            d["profile"]["seam_angle_deg"] = None               # "off"
+            d["profile"]["seam_angle_deg"] = None  # off
         fspec, mspec = self.current_function(), self.current_machine()
         if fspec is not None:
             vals = self.function_form.values()
             d["function"] = {"name": fspec.name, "source": fspec.source or "", "values": vals}
-            if not fspec.data_file:                              # expression / tilt: the definition travels with the project
+            if not fspec.data_file:  # expression / tilt: the definition is stored in the project
                 d["function"]["definition"] = fspec.to_dict(vals)
         if mspec is not None:
             vals = self.machine_form.values()
@@ -877,7 +871,7 @@ class MainWindow(QMainWindow):
         self.lbl_project.setText(f"Loaded {name}." + ("" if not problems else "\nNote: " + "; ".join(problems)))
         return True
 
-    # ------------------------------------------------------------------ small slots
+    # small slots
     def on_geom_changed(self):
         txt = self.geom_combo.currentText()
         if "Cylinder" in txt:
@@ -887,7 +881,7 @@ class MainWindow(QMainWindow):
         elif "Upload" in txt:
             self.geom_stack.setCurrentWidget(self.stl_widget)
 
-    # ------------------------------------------------------------------ geometry / placement
+    # geometry / placement
     def load_geometry(self):
         gtype = self.geom_combo.currentText()
         src = self.source_mesh
@@ -966,11 +960,7 @@ class MainWindow(QMainWindow):
         self.update_viewport()
 
     def frame_views(self):
-        """
-        Points all 3D views at the part. X and Y of the camera (and of the floor grid) follow the part
-        wherever it was moved; Z is never faked - the grid stays on the bed (z = 0) so the part's
-        height above the bed is always what it really is.
-        """
+        """Points all 3D views at the part. Camera and floor grid follow the part in X and Y; Z stays on the bed (z = 0)."""
         if self.mesh is None or len(self.mesh.vertices) == 0:
             return
         b = self.mesh.bounds
@@ -980,8 +970,7 @@ class MainWindow(QMainWindow):
         for w in (self.gl_stage0, self.gl_stage1, self.gl_stage2, self.gl_kine):
             w.setCameraPosition(pos=Vector(float(centre[0]), float(centre[1]), float(centre[2])), distance=dist)
 
-    # ------------------------------------------------------------------ Stage 0 function import
-    # ------------------------------------------------------------------ function / machine files
+    # function / machine files
     def reload_functions(self):
         """Reads config/functions/*.json (and keeps functions loaded from elsewhere)."""
         keep = {n: sp for n, sp in getattr(self, "functions", {}).items()
@@ -996,13 +985,13 @@ class MainWindow(QMainWindow):
         if current in self.functions:
             self.function_combo.setCurrentText(current)
         elif "Planar" in self.functions:
-            self.function_combo.setCurrentText("Planar")          # the default start
+            self.function_combo.setCurrentText("Planar")  # the default start
         self.on_function_changed(self.function_combo.currentText())
         errors = getattr(load_function_dir, "errors", {})
         if errors:
             self.lbl_function.setText("Skipped: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
 
-    # ------------------------------------------------------------ layer-gap check (function independent)
+    # layer-gap check
     def _stage1_params(self):
         fspec = self.current_function()
         if fspec is None:
@@ -1091,7 +1080,7 @@ class MainWindow(QMainWindow):
         except (FunctionFileError, ValueError):
             params = None
         if params is None or mesh is None or len(mesh.vertices) == 0 or params.get("strategy") == "centerline":
-            self._check_text = ""                                  # centre-line layers are not graphs over XY: nothing to probe
+            self._check_text = ""  # centre-line layers are not graphs over XY: nothing to probe
             self._render_check()
             return
         name = params.pop("strategy")
@@ -1099,7 +1088,7 @@ class MainWindow(QMainWindow):
             stats = thickness_check.probe(mesh, name, params)
             T = max(self.trans_height_spin.value(), 0.1)
             far = thickness_check.probe(mesh, name, params, T * 2.0 + 1.0)
-        except Exception as e:                           # the live label must never break the GUI
+        except Exception as e:  # the live label must never break the GUI
             self._check_text = f"Layer-gap check not available: {e}"
             self._render_check()
             self.lbl_transition.setStyleSheet(f"color: {gui_theme.MUTED};")
@@ -1110,7 +1099,7 @@ class MainWindow(QMainWindow):
             self._check_note = "The transition height does not change these gaps."
         self._render_check(chk.ok and not chk.tilt_warning)
         self._check_ok = chk.ok
-        self.btn_suggested.setVisible(not chk.ok and self._check_relevant)     # only when the transition can help
+        self.btn_suggested.setVisible(not chk.ok and self._check_relevant)  # only when the transition can help
 
     def use_suggested_transition(self):
         """Bisect the smallest transition height that passes (only on click)."""
@@ -1125,7 +1114,7 @@ class MainWindow(QMainWindow):
         elif not sug.possible:
             self._check_note = "No transition height makes this printable - change the function parameters or the layer height."
         elif sug.min_transition is not None:
-            self.trans_height_spin.setValue(sug.min_transition)       # triggers a fresh check
+            self.trans_height_spin.setValue(sug.min_transition)  # triggers a fresh check
             return
         self._render_check(False)
         self.btn_suggested.setVisible(False)
@@ -1187,7 +1176,7 @@ class MainWindow(QMainWindow):
         ed.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         spec = None if new else self.current_function()
         if spec is not None:
-            # edit the values currently shown as the new defaults
+            # use the values shown as the new defaults
             try:
                 d = spec.to_dict(self.function_form.values())
             except FunctionFileError:
@@ -1300,7 +1289,7 @@ class MainWindow(QMainWindow):
         if field is None or self.mesh is None:
             return None
         b = self.mesh.bounds
-        origin = ((b[0, 0] + b[1, 0]) / 2.0, (b[0, 1] + b[1, 1]) / 2.0)          # function origin = centre of the part
+        origin = ((b[0, 0] + b[1, 0]) / 2.0, (b[0, 1] + b[1, 1]) / 2.0)  # function origin = centre of the part
         xs, ys, z, (zlo, zhi) = preview_surface(field, (b[0, 0], b[1, 0], b[0, 1], b[1, 1]), 40, origin)
         base = float(b[0, 2]) + self.trans_height_spin.value()
         t = (z - zlo) / (zhi - zlo) if zhi > zlo else np.zeros_like(z)
@@ -1315,7 +1304,7 @@ class MainWindow(QMainWindow):
         self.lbl_status.setText(f"Function preview: f = {zlo:.3g} .. {zhi:.3g}")
         return item
 
-    # ------------------------------------------------------------------ view state
+    # view state
     def _setup_view_controls(self):
         """Adapts layer sliders / playback to the layers that exist."""
         n = self._layer_total()
@@ -1405,7 +1394,7 @@ class MainWindow(QMainWindow):
         self._refresh_paths()
 
     def _on_tab_changed_after_load(self):
-        self._panel_for_check = None                 # a new G-code: the panel always re-reads the layer count
+        self._panel_for_check = None  # a new G-code: re-read the layer count
         self._on_tab_changed()
 
     def _on_tab_changed(self, *_):
@@ -1449,7 +1438,7 @@ class MainWindow(QMainWindow):
         if not running:
             self._stop_timer()
 
-    # ------------------------------------------------------------------ pipeline
+    # pipeline
     def _check_machine(self):
         """(solver, config, spec) of the selected machine, for the G-code checker."""
         mspec = self.current_machine()
@@ -1504,7 +1493,7 @@ class MainWindow(QMainWindow):
                 unretract_distance=self.unretract_spin.value(),
                 retract_speed=self.retract_speed_spin.value(),
                 unretract_speed=self.unretract_speed_spin.value(),
-                # only the axes the machine really has appear in the G-code
+                # only the axes the machine has appear in the G-code
                 include_rotary_axes=mspec.has_rotary_axes,
                 rotary_axes=mspec.rotary_letters or "BC",
                 rotary_home=mspec.rotary_home(machine_cfg),
@@ -1559,7 +1548,7 @@ class MainWindow(QMainWindow):
             import traceback
             traceback.print_exc()
 
-    # ------------------------------------------------------------------ drawing
+    # drawing
     def _batch_lines_s1(self, model, layer_min, layer_limit):
         lines = []
         for l in model.layers:
@@ -1576,7 +1565,7 @@ class MainWindow(QMainWindow):
     def update_viewport(self, *_):
         """Full redraw: grids, mesh, field preview (static) and then the toolpaths (dynamic)."""
         if not hasattr(self, "gl_kine") or not hasattr(self, "lbl_status"):
-            return                                   # still building the UI
+            return  # UI is still being built
         self._dynamic = []
         for w in (self.gl_stage0, self.gl_stage1, self.gl_stage2, self.gl_kine):
             w.clear()
@@ -1595,7 +1584,7 @@ class MainWindow(QMainWindow):
                     item = self._field_preview_item()
                     if item is not None:
                         self.gl_stage0.addItem(item)
-                except Exception as e:            # a preview problem must never break the view
+                except Exception as e:  # a preview problem must never break the view
                     self.lbl_function.setText(f"Preview error: {e}")
         self._refresh_paths()
 

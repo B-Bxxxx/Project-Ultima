@@ -61,21 +61,18 @@ def split_gcode_by_layer(gcode: str) -> GcodeLayers:
 
 class Klipper5AxisPostProcessor(BasePostProcessor):
     """
-    Stage 4 Post-Processor for Klipper 5-axis.
-    Converts extrusion volume to linear E delta, plans the travel sequences and templates G-code.
+    Stage 4 post-processor for Klipper 5-axis: extrusion volume to E, travel planning, G-code templating.
 
-    Output conventions
+    Output conventions:
       * relative extrusion (M83), absolute positioning (G90)
-      * ';LAYER:n' before the first move of every layer (a travel belongs to the layer it travels
-        into), ';LAYER_COUNT:N' in the header
-      * '; TYPE: <feature>' before the first extrusion of every layer and whenever the feature changes
-      * every travel of at least `min_retract_travel` is: retract -> Z-hop up (highest Z of the layer + z_hop) -> travel -> Z-hop
-        down -> prime (retract and unretract distance / speed are separate parameters); shorter travels are made directly. The travel and hop moves use
-        `profile.travel_command` (G0 or G1).
+      * ';LAYER:n' before the first move of every layer, ';LAYER_COUNT:N' in the header
+      * '; TYPE: <feature>' before the first extrusion of every layer and when the feature changes
+      * a travel of at least min_retract_travel is: retract, Z-hop up, travel (profile.travel_command), Z-hop down, prime;
+        shorter travels are direct
       * thickness_model 'nozzle_axis': E is scaled by 1 / cos(angle between nozzle axis and layer normal)
-      * the end block lifts the nozzle `park_lift` mm above the highest point of the part (no fixed Z)
-      * no heater commands are written at the start (temperatures are handled by the printer
-        configuration / start macro)
+      * the end block lifts the nozzle park_lift mm above the part
+      * no heater commands at the start (the printer start macro handles temperatures)
+
     """
 
     def generate_gcode(self, trajectory: MachineTrajectory, profile: MinimalPrintProfile) -> str:
@@ -95,7 +92,6 @@ class Klipper5AxisPostProcessor(BasePostProcessor):
         """The same G-code, split into header / per-layer blocks / footer."""
         return split_gcode_by_layer(self.generate_gcode(trajectory, profile))
 
-    # ------------------------------------------------------------------------------------------
     @staticmethod
     def _rot_words(s: MachineStateVector, profile: MinimalPrintProfile) -> str:
         """' B12.345 C-90.000' - the rotary words of a move (empty on a 3-axis machine); letters/order from profile.rotary_axes."""
@@ -160,8 +156,7 @@ class Klipper5AxisPostProcessor(BasePostProcessor):
             top = max(max(layer_top.get(st.layer_index, st.z), st.z) for st in states)
             return top + profile.z_hop
         if prev is None:
-            # First move of the print: nothing to retract; lift first so the nozzle never
-            # drags across the bed on the way to the start point.
+            # first move of the print: nothing to retract; lift first so the nozzle does not drag across the bed
             return {"retract": False, "prime": False, "hop": hop, "lift_z": lift(s)}
 
         distance = math.dist((prev.x, prev.y, prev.z), (s.x, s.y, s.z))

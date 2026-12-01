@@ -35,8 +35,7 @@ def _split_faces(F: np.ndarray, mid: np.ndarray, V: np.ndarray) -> np.ndarray:
         # edges k0+1 (b-c) and k0+2 (c-a) are split; rotate so that the unmarked edge is a-b
         a, b, c = (F[two, (k0 + j) % 3] for j in range(3))
         mbc, mca = mid[two, (k0 + 1) % 3], mid[two, (k0 + 2) % 3]
-        # the quad a, b, mbc, mca is cut along its SHORTER diagonal (long diagonals make thin sliver triangles,
-        # whose plane sections come out as near-duplicate points that break the contour tracing)
+        # cut the quad along its shorter diagonal (long ones make sliver triangles that break contour tracing)
         d1 = np.linalg.norm(V[a] - V[mbc], axis=1)
         d2 = np.linalg.norm(V[b] - V[mca], axis=1)
         s1 = (d1 <= d2)[:, None]

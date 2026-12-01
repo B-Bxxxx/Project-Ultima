@@ -77,8 +77,7 @@ def test_conical_mode(slicer, test_mesh):
 
     alpha = np.radians(30.0)
     for pt, norm in zip(contour.points, contour.normals):
-        # f(x,y) = r * tan(alpha)
-        # Normal gradient = [+x/r tan(alpha), +y/r tan(alpha), 1] normalized
+        # f(x, y) = r * tan(alpha); normal = [x/r tan(alpha), y/r tan(alpha), 1] normalized
         x, y, z = pt
         r = np.sqrt(x**2 + y**2)
         if r > 1e-6:

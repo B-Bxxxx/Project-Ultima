@@ -51,9 +51,7 @@ def _body(cmds):
     return cmds[start:end]
 
 
-# ---------------------------------------------------------------------------------------------
 # boilerplate
-# ---------------------------------------------------------------------------------------------
 def test_boilerplate_and_no_heater_commands_before_the_print():
     gcode, _ = _gcode()
     cmds = parse(gcode)
@@ -76,9 +74,7 @@ def test_extrusion_value_is_volume_over_filament_area_and_uses_the_state_feedrat
         assert c.params["F"] == 1500
 
 
-# ---------------------------------------------------------------------------------------------
 # travel sequence
-# ---------------------------------------------------------------------------------------------
 def test_long_travel_is_retract_lift_travel_lower_prime():
     gcode, p = _gcode(retract_distance=0.8, z_hop=0.4, retract_speed=2000, z_speed=900)
     cmds = _body(parse(gcode))
@@ -172,15 +168,12 @@ def test_rotary_axes_only_when_enabled():
     assert all("B" not in c.params and "C" not in c.params for c in moves(parse(three)))
 
 
-# ---------------------------------------------------------------------------------------------
 # markers
-# ---------------------------------------------------------------------------------------------
 def test_layer_and_type_markers_on_a_synthetic_print():
     gcode, _ = _gcode()
     cmds = parse(gcode)
     assert layer_markers(cmds) == [0, 1]
-    # outer_wall, then infill (layer 0); layer 1 announces its feature again although it is
-    # the same as the previous layer's last... (infill -> outer_wall is a change anyway)
+    # outer_wall, then infill (layer 0); layer 1 announces its feature again
     assert type_markers(cmds) == ["outer_wall", "infill", "outer_wall"]
 
     # the layer marker comes BEFORE the travel into the layer
@@ -199,9 +192,7 @@ def test_type_is_re_announced_in_every_layer_even_if_unchanged():
     assert type_markers(parse(gcode)) == ["outer_wall", "outer_wall"]      # once per layer, not per line
 
 
-# ---------------------------------------------------------------------------------------------
 # full pipeline
-# ---------------------------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def pipeline_print():
     mesh = trimesh.creation.box(extents=(20, 20, 4))
@@ -293,9 +284,7 @@ def test_split_by_layer_keeps_every_line(pipeline_print):
     assert via_postproc.layers == parts.layers
 
 
-# ---------------------------------------------------------------------------------------------
 # profile
-# ---------------------------------------------------------------------------------------------
 def test_profile_density_is_a_validated_fraction():
     assert MinimalPrintProfile(infill_density=1.0).infill_density == 1.0
     for bad in (15.0, 1.5, -0.1):
@@ -327,9 +316,7 @@ def test_invalid_travel_command_and_speeds_are_rejected():
         MinimalPrintProfile(travel_speed=0)
 
 
-# ---------------------------------------------------------------------------------------------
 # retract and un-retract are separate parameters
-# ---------------------------------------------------------------------------------------------
 def test_unretract_defaults_to_the_retract_values():
     p = MinimalPrintProfile(retract_distance=1.2, retract_speed=1800)
     assert p.unretract_distance == pytest.approx(1.2) and p.unretract_speed == pytest.approx(1800)
@@ -363,9 +350,7 @@ def test_negative_unretract_is_rejected():
         MinimalPrintProfile(unretract_speed=0)
 
 
-# ---------------------------------------------------------------------------------------------
 # park + thickness model
-# ---------------------------------------------------------------------------------------------
 def _end_block(gcode):
     cmds = parse(gcode)
     i = next(k for k, c in enumerate(cmds) if c.code == "" and c.comment == "End G-Code")
@@ -412,9 +397,7 @@ def test_nozzle_axis_model_scales_extrusion_by_the_actual_nozzle_angle():
     assert e_of("nozzle_axis", 0.01) == pytest.approx(base / 0.2, rel=1e-3)     # grazing angle is capped
 
 
-# ---------------------------------------------------------------------------------------------
 # Z-hop height follows the highest point of the layer
-# ---------------------------------------------------------------------------------------------
 def _wavy_layer():
     """Layer 0 rises to z=1.0 in the middle; the travel runs between two LOW points (0.2) of the same layer."""
     return MachineTrajectory(states=[

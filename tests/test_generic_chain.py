@@ -108,7 +108,7 @@ def test_three_axis_has_no_inverse_so_never_refined():
     assert KinematicsRegistry.get_solver("generic_chain")().to_part_batch(new, np.zeros((1, 5))) is None
 
 
-# ------------------------------------------------------------- what the hand-written solvers cannot do
+# what the hand-written solvers cannot do
 def test_mixed_head_and_table_rotaries_roundtrip():
     """Tilt on the tool, rotation on the table (a different machine type): every reachable normal is hit exactly."""
     chain = {"tool": [{"axis": "X", "type": "linear", "direction": [1, 0, 0]}, {"axis": "Y", "type": "linear", "direction": [0, 1, 0]},
@@ -158,7 +158,7 @@ def test_single_rotary_best_fit():
     assert all(s.c == 0.0 for s in res.states)
 
 
-# ------------------------------------------------------------- validation
+# validation
 def _chain(**kw):
     lin = [{"axis": a, "type": "linear", "direction": v} for a, v in (("X", [1, 0, 0]), ("Y", [0, 1, 0]), ("Z", [0, 0, 1]))]
     base = {"tool": lin, "table": []}

@@ -12,9 +12,7 @@ class BaseSlicingStrategy(ABC):
     def __init__(self, params: Dict[str, Any] = None):
         if params is None: params = {}
         self.transition_height = params.get("transition_height", 0.0)
-        # Function origin (x, y): the functions are written relative to the CENTRE of the part's footprint, so
-        # moving the part on the bed does not change the slice. Stage 2 gets the resolved value back through
-        # the metadata.
+        # Function origin: functions are written relative to the centre of the part footprint, so moving the part does not change the slice.
         self.origin_x = float(params.get("origin_x", 0.0) or 0.0)
         self.origin_y = float(params.get("origin_y", 0.0) or 0.0)
 
@@ -28,15 +26,11 @@ class BaseSlicingStrategy(ABC):
         else:
             self.origin_x, self.origin_y = 0.0, 0.0
 
-    # -- layer grid ------------------------------------------------------------------------
-    # (self.start_z is z' of layer 0; the parameter 'start_z' is the base, one layer lower.)
-    # Layer i is printed at z' = self.start_z + i*h (the TOP of the layer; the first layer therefore
-    # sits at one layer height above the bed, never at z = 0) and its contours are cut from the
-    # mid-plane of the layer, z' - h/2 (so a slice never coincides with a top/bottom face).
+    # layer grid
+    # Layer i is printed at z' = start_z + i*h (its top) and cut at the mid-plane z' - h/2.
     def _first_layer_z(self, params: Dict[str, Any], bottom_z: float) -> float:
         h = params.get("layer_height", 0.2)
-        # the parameter `start_z` is the BASE of the print (bed level of the part); the first
-        # layer is printed one layer height above it
+        # start_z is the base of the print; the first layer is one layer height above it
         return float(params.get("start_z", bottom_z)) + h
 
     def _count_layers(self, start_z: float, end_z: float, h: float) -> int:
@@ -59,7 +53,7 @@ class BaseSlicingStrategy(ABC):
         """Deforms the mesh vertices for slicing."""
         pass
 
-    # -- per-layer slicing hooks (Stage 1). Defaults: every layer slices the deformed mesh, unclipped. --------
+    # per-layer slicing hooks (default: slice the deformed mesh, no clipping)
     def slice_source(self, layer_idx: int) -> trimesh.Trimesh:
         """The mesh whose section with `get_slice_plane(layer_idx)` gives the contours of the layer."""
         return self.deform_mesh()
@@ -90,7 +84,7 @@ class BaseSlicingStrategy(ABC):
     def _refine_mesh(self, max_edge: float = None):
         import trimesh.remesh
         if max_edge is None:
-            max_edge = getattr(self, "layer_height", 0.2) * 2.0  # reasonable default
+            max_edge = getattr(self, "layer_height", 0.2) * 2.0  # default
 
         vertices, faces = trimesh.remesh.subdivide_to_size(
             self.mesh.vertices,
@@ -103,17 +97,10 @@ class BaseSlicingStrategy(ABC):
         self.mesh = trimesh.Trimesh(vertices=vertices, faces=faces)
         self.deformed = self.mesh.copy()
     def _solve_forward_z(self, z, f_val):
-        """
-        Solves z' = z + w(z') * f for z' (exact inverse of undeform_point: z = z' - w(z') * f), where
-        w(z') = clip((z' - start_z) / T, 0, 1) is the blend weight of the transition zone (height T).
+        """Solves z' = z + w(z') * f for z' (inverse of undeform_point), with w the blend weight of the transition zone T.
 
-        w is piecewise linear, so there is a closed form - no iteration, no convergence limit:
-          * z' <= start_z      : z' = z                              (valid when z <= start_z)
-          * z' >= start_z + T  : z' = z + f                          (valid when z + f >= start_z + T)
-          * inside the zone    : z' = (z - start_z * f / T) / (1 - f / T)
-        For f < T the map z -> z' is strictly increasing (this includes ANY negative f, however
-        large); for f >= T it folds over (several z' belong to one z) - the upper branch is taken
-        and a warning is logged, because the layers then really cross each other.
+        w is piecewise linear, so the solution is closed form. If f >= T the map folds over, the upper branch is
+        taken and a warning is logged (the layers then cross each other).
         """
         z_arr = np.asarray(z, dtype=float)
         f_arr = np.broadcast_to(np.asarray(f_val, dtype=float), z_arr.shape)
@@ -122,7 +109,7 @@ class BaseSlicingStrategy(ABC):
             z_prime = z_arr + f_arr
         else:
             if f_arr.size and float(np.max(f_arr)) >= T and not getattr(self, "_fold_warned", False):
-                self._fold_warned = True                      # once per strategy (refinement calls this many times)
+                self._fold_warned = True  # once per strategy
                 logger.warning("max(f) = %.3g >= transition_height = %.3g: the deformation folds the layers over; "
                                "increase transition_height above max(f) or reduce the deformation.",
                                float(np.max(f_arr)), T)
@@ -134,15 +121,11 @@ class BaseSlicingStrategy(ABC):
         return z_prime if isinstance(z, np.ndarray) else float(z_prime)
 
     def get_resolved_params(self) -> Dict[str, Any]:
-        """
-        Returns a copy of the parameters AFTER defaults were resolved (e.g. the
-        mesh-derived start_z / end_z). Stage 1 stores this in the model metadata so
-        Stage 2 rebuilds the strategy with exactly the same values.
-        """
+        """Parameters after defaults were resolved. Stage 2 rebuilds the strategy from these."""
         return {
             "layer_height": float(getattr(self, "layer_height", 0.2)),
             "transition_height": float(self.transition_height),
-            # base of the print (the first layer is printed at start_z + layer_height)
+            # base of the print
             "start_z": float(getattr(self, "start_z", 0.0)) - float(getattr(self, "layer_height", 0.2)),
             "end_z": float(getattr(self, "end_z", 0.0)),
             "origin_x": float(self.origin_x),
@@ -150,12 +133,7 @@ class BaseSlicingStrategy(ABC):
         }
 
     def project_to_layer(self, x: float, y: float, layer_idx: int) -> Tuple[float, float, float]:
-        """
-        Lifts a 2D point (x, y) of layer `layer_idx` to its true 3D position.
-        Used by Stage 2 after it re-generated 2D features (walls, infill).
-        Default: the layer lives on the deformed-space plane z' = start_z + idx*h,
-        so the point is mapped back with undeform_point.
-        """
+        """Lifts a 2D point of a layer to its 3D position (used by Stage 2). Default: undeform_point."""
         z_prime = getattr(self, "start_z", 0.0) + layer_idx * getattr(self, "layer_height", 0.2)
         return self.undeform_point((x, y, z_prime), layer_idx)
 
@@ -164,14 +142,7 @@ class BaseSlicingStrategy(ABC):
         return np.asarray(pts, float).reshape(-1, 3)[:, :2]
 
     def layer_gaps(self, x: float, y: float, layer_idx: int, eps: float = 1e-4) -> Tuple[float, float]:
-        """
-        (vertical gap, normal gap) between layer `layer_idx` and the next one at (x, y), measured on the
-        real layer surfaces (project_to_layer) - the same definition for every strategy.
-          vertical = Z_{i+1}(x, y) - Z_i(x, y)                 (what a vertical nozzle sees)
-          normal   = vertical * cos(slope of layer i)           (what a nozzle along the normal sees)
-        The slope comes from finite differences of the surface itself, so it does not depend on how a
-        strategy blends its normals.
-        """
+        """(vertical gap, normal gap) between this layer and the next at (x, y), measured on the real layer surfaces."""
         z0 = self.project_to_layer(x, y, layer_idx)[2]
         z1 = self.project_to_layer(x, y, layer_idx + 1)[2]
         dzdx = (self.project_to_layer(x + eps, y, layer_idx)[2] - self.project_to_layer(x - eps, y, layer_idx)[2]) / (2 * eps)
@@ -179,9 +150,8 @@ class BaseSlicingStrategy(ABC):
         vertical = float(z1 - z0)
         return vertical, float(vertical / np.sqrt(1.0 + dzdx * dzdx + dzdy * dzdy))
 
-    # -- batch (vectorized) interface ------------------------------------------------------
-    # Stage 1 / Stage 2 evaluate whole contours at once. The defaults loop over the scalar methods
-    # (correct for every strategy); the field strategies override them with numpy versions.
+    # batch (vectorized) interface
+    # Defaults loop over the scalar methods; field strategies override them with numpy.
     def project_points(self, xy, layer_idx: int) -> np.ndarray:
         """(N, 2) bed XY -> (N, 3) true 3D positions on layer `layer_idx` (= project_to_layer per point)."""
         xy = np.asarray(xy, float).reshape(-1, 2)
@@ -276,8 +246,7 @@ class ProgressiveTiltStrategy(BaseSlicingStrategy):
         self.start_tilt = np.radians(params.get("start_tilt_deg", 0.0))
         self.end_tilt = np.radians(params.get("end_tilt_deg", 0.0))
 
-        # Tilt given as an expression of the layer position t = 0..1 (function files, "tilt_x_deg").
-        # Without it the linear start_tilt_deg -> end_tilt_deg interpolation is used.
+        # Tilt as an expression of the layer position t = 0..1; otherwise start_tilt_deg -> end_tilt_deg is interpolated.
         self.tilt_expr = params.get("tilt_expression")
         self.expr_params = {k: float(v) for k, v in dict(params.get("expression_params", {})).items()}
         self._tilt_code = None
@@ -288,8 +257,7 @@ class ProgressiveTiltStrategy(BaseSlicingStrategy):
                 raise ValueError(f"Tilt expression uses undefined parameter(s) {sorted(missing)}")
             self._tilt_code = compile_expression(self.tilt_expr, set(self.expr_params) | {"t"})
 
-        # Pivot line (prevents negative Z folding): numeric `pivot_y`, or an expression of y_min,
-        # default the lowest Y edge of the part.
+        # Pivot line: a number, or an expression of y_min (default: lowest Y of the part).
         if params.get("pivot_y") is not None:
             self.pivot_y = float(params["pivot_y"])
         else:
@@ -312,12 +280,7 @@ class ProgressiveTiltStrategy(BaseSlicingStrategy):
         return resolved
 
     def project_to_layer(self, x: float, y: float, layer_idx: int) -> Tuple[float, float, float]:
-        """
-        The layer lies on the tilted plane through [0, pivot_y, z0] with normal
-        [0, -sin(t), cos(t)]  =>  z = z0 + (y - pivot_y) * tan(t).
-        (undeform_point stays a pass-through: Stage 1 feeds it points that are
-        already real 3D points of the tilted plane.)
-        """
+        """The layer lies on the tilted plane through [0, pivot_y, z0]: z = z0 + (y - pivot_y) * tan(t)."""
         tilt = self._get_tilt_for_layer(layer_idx)
         z0 = self.start_z + layer_idx * self.layer_height
         return (float(x), float(y), float(z0 + (y - self.pivot_y) * np.tan(tilt)))
@@ -333,21 +296,15 @@ class ProgressiveTiltStrategy(BaseSlicingStrategy):
         tilt = self._get_tilt_for_layer(layer_idx)
         z = self.start_z + layer_idx * self.layer_height
 
-        # Tilt around X-axis. If we pivot at pivot_y, the plane origin must be shifted
-        # so that at y = pivot_y, the height is exactly z.
-        # Plane eq: ny * (y - oy) + nz * (z_p - oz) = 0
-        # If origin is [0, pivot_y, z], it satisfies this cleanly.
+        # Plane through [0, pivot_y, z] with the tilted normal, so the height at y = pivot_y is exactly z.
         plane_normal = [0, -np.sin(tilt), np.cos(tilt)]
-        # cut from the mid-plane of the layer: move the origin half a layer down along the normal
+        # cut from the mid-plane of the layer
         plane_origin = [0, self.pivot_y - self._mid_offset() * plane_normal[1],
                         z - self._mid_offset() * plane_normal[2]]
         return plane_origin, plane_normal
 
     def compute_thickness(self, undeformed_pt: Tuple[float, float, float], layer_idx: int) -> float:
-        # Distance from pivot determines local thickness spread
-        # thickness = layer_height / cos(tilt) + dy * sin(dtilt)
-        # For simplicity, if tilting, outer radii are thicker.
-        # dtilt = tilt(layer) - tilt(layer-1)
+        # Thickness grows with the distance from the pivot: layer_height / cos(tilt) + dy * sin(dtilt).
         if layer_idx == 0:
             dtilt = self._get_tilt_for_layer(0)
         else:
@@ -358,9 +315,7 @@ class ProgressiveTiltStrategy(BaseSlicingStrategy):
         x, y, z = undeformed_pt
         dy = y - self.pivot_y
 
-        # Geometric local thickness approximation
-        # Base thickness along normal = layer_height * cos(tilt)
-        # Plus arc length due to tilt differential
+        # Local thickness along the normal plus the arc length from the tilt change.
         t = (self.layer_height * np.cos(tilt)) + (dy * np.sin(dtilt))
         return float(max(0.01, t))
 
@@ -370,9 +325,7 @@ class ProgressiveTiltStrategy(BaseSlicingStrategy):
     def undeform_point(self, pt: Tuple[float, float, float], layer_idx: int):
         x, y, zp = pt
         w = self.get_blend_weight(zp)
-        # Actually tilt strategy just shifts points if pivoting, but we keep pt mapping simple:
-        # Since undeform_point is pass-through for progressive tilt in this simple geometric model,
-        # blend weight doesn't affect coordinates, just normals
+        # Pass-through: Stage 1 already gives real 3D points; the blend weight only changes the normals.
         return pt
 
     def compute_normal(self, undeformed_pt: Tuple[float, float, float], layer_idx: int):
@@ -382,7 +335,7 @@ class ProgressiveTiltStrategy(BaseSlicingStrategy):
 
         n_x, n_y, n_z = 0.0, float(-np.sin(tilt)), float(np.cos(tilt))
 
-        # Blend with flat [0, 0, 1]
+        # blend with flat [0, 0, 1]
         n_x = w * n_x
         n_y = w * n_y
         n_z = w * n_z + (1.0 - w) * 1.0
@@ -400,7 +353,7 @@ class ConicalStrategy(BaseSlicingStrategy):
         self.cone_angle = np.radians(params.get("cone_angle_deg", 15.0))
         self.tan_alpha = np.tan(self.cone_angle)
 
-        # Precompute deformed mesh
+        # deformed mesh
         if params.get("refine_mesh", True) and len(self.mesh.vertices) > 0:
             wavelength = params.get("feature_scale", self.mesh.extents.max() if self.mesh.extents is not None else 10.0)
             self._refine_mesh(max_edge=wavelength * params.get("refine_fraction", 1.0/8.0))
@@ -438,11 +391,7 @@ class ConicalStrategy(BaseSlicingStrategy):
         rad = np.hypot(x - self.origin_x, y - self.origin_y)
 
         w = self.get_blend_weight(zp)
-        # Undoing the deformation: If w=1, subtract r*tan_alpha
-        # If w=0 (flat), we don't subtract anything? Wait.
-        # If the mesh was fully deformed, and we slice at Z, but we want flat layer 0:
-        # A fully deformed mesh sliced at flat Z produces a shifted contour.
-        # If we use w, we pull it back conditionally.
+        # Undo the deformation: subtract w * r * tan_alpha.
         real_z = zp - w * rad * self.tan_alpha
         return (float(x), float(y), float(real_z))
 
@@ -471,11 +420,7 @@ class ConicalStrategy(BaseSlicingStrategy):
         if self.transition_height <= 0.0 or zp > (self.start_z + self.transition_height):
             return self.layer_height
 
-        # The true deformation is z' = z + w(z') * f(x, y)
-        # Therefore z = z' - w(z') * f(x, y)
-        # We want the local vertical thickness mapping: dz / dz'
-        # dz/dz' = 1 - dw/dz' * f(x, y)
-        # where w(z') = (z' - start_z) / transition_height  =>  dw/dz' = 1 / transition_height
+        # z' = z + w(z') * f, so z = z' - w(z') * f and dz/dz' = 1 - f / transition_height.
 
         rad = np.hypot(x - self.origin_x, y - self.origin_y)
         f_val = rad * self.tan_alpha
@@ -496,10 +441,10 @@ class CustomExpressionStrategy(BaseSlicingStrategy):
         self.layer_height = params.get("layer_height", 0.2)
         self._setup_field(params)
 
-        # Precompute deformed mesh (refined first, a coarse mesh would deform only at its corners)
+        # deformed mesh (refined first, a coarse mesh would deform only at its corners)
         if params.get("refine_mesh", True) and len(self.mesh.vertices) > 0:
             if "feature_scale" in params or "refine_fraction" in params:
-                # legacy: uniform split to (feature_scale * refine_fraction)
+                # legacy: uniform split
                 wavelength = params.get("feature_scale", self.mesh.extents.max() if self.mesh.extents is not None else 10.0)
                 self._refine_mesh(max_edge=wavelength * params.get("refine_fraction", 1.0 / 8.0))
             else:
@@ -537,7 +482,7 @@ class CustomExpressionStrategy(BaseSlicingStrategy):
     def _refine_adaptive(self, params: Dict[str, Any], tol: float, min_edge: float, max_faces: int) -> None:
         """Splits only the edges along which the deformation is not (almost) linear - see mesh_refine.py."""
         from src.stage1_slicer.mesh_refine import refine_adaptive
-        self.start_z = self._first_layer_z(params, float(self.mesh.bounds[0, 2]))     # w(z') depends on it
+        self.start_z = self._first_layer_z(params, float(self.mesh.bounds[0, 2]))  # w(z') depends on it
         v, f = refine_adaptive(self.mesh.vertices, self.mesh.faces, self._edge_error, tol, min_edge, max_faces)
         self.mesh = trimesh.Trimesh(vertices=v, faces=f, process=False)
         self.deformed = self.mesh.copy()
@@ -545,13 +490,12 @@ class CustomExpressionStrategy(BaseSlicingStrategy):
 
     def _setup_field(self, params: Dict[str, Any]) -> None:
         self.expr = params.get("expression", "0.0")
-        # named numeric parameters of the expression (function files); {} for a plain expression
+        # named numeric parameters of the expression
         self.expr_params = {k: float(v) for k, v in dict(params.get("expression_params", {})).items()}
         missing = expression_names(self.expr) - set(self.expr_params)
         if missing:
             raise ValueError(f"Expression uses undefined parameter(s) {sorted(missing)}")
-        # Security (AGENTS.md "No Blind Eval"): the expression is validated against an
-        # AST whitelist and compiled once; invalid/unsafe input raises ValueError here.
+        # The expression is checked against an AST whitelist and compiled once (AGENTS.md, no blind eval).
         self._code = compile_expression(self.expr, self.expr_params.keys())
 
     def get_resolved_params(self) -> Dict[str, Any]:
@@ -561,11 +505,11 @@ class CustomExpressionStrategy(BaseSlicingStrategy):
         return resolved
 
     def _evaluate(self, x, y):
-        # x, y are bed coordinates; the expression sees them relative to the part's centre (function origin)
+        # x, y are bed coordinates; the expression sees them relative to the part centre
         x = np.asarray(x, float) - self.origin_x
         y = np.asarray(y, float) - self.origin_y
         r = np.sqrt(x**2 + y**2)
-        # Vectorized evaluation of the validated, pre-compiled expression
+        # vectorized evaluation of the compiled expression
         return evaluate_compiled(self._code, x, y, r, self.expr_params)
 
     def get_layer_count(self) -> int:
@@ -602,7 +546,7 @@ class CustomExpressionStrategy(BaseSlicingStrategy):
         norm_vec /= np.linalg.norm(norm_vec)
         return (float(norm_vec[0]), float(norm_vec[1]), float(norm_vec[2]))
 
-    # vectorized versions of undeform_point / compute_normal / compute_thickness (same maths)
+    # vectorized undeform_point / compute_normal / compute_thickness
     def project_points(self, xy, layer_idx: int) -> np.ndarray:
         xy = np.asarray(xy, float).reshape(-1, 2)
         zp = self.start_z + layer_idx * self.layer_height
@@ -646,12 +590,7 @@ class CustomExpressionStrategy(BaseSlicingStrategy):
 
 
 class GridFieldStrategy(CustomExpressionStrategy):
-    """
-    f(x, y) given as a regular grid (imported from a data file, see function_import.py) with
-    bilinear interpolation and clamping outside the grid. Parameters: grid_x, grid_y (ascending
-    1D lists) and grid_values (len(grid_y) rows of len(grid_x) values) - all plain lists, so
-    they travel through the Stage 1 metadata to Stage 2.
-    """
+    """f(x, y) from a regular grid with bilinear interpolation, clamped outside. Parameters: grid_x, grid_y, grid_values (plain lists)."""
 
     def _setup_field(self, params: Dict[str, Any]) -> None:
         from src.stage1_slicer.function_import import GridField
@@ -668,13 +607,12 @@ class ExternalScalarFieldStrategy(BaseSlicingStrategy):
         super().__init__(params)
         self.mesh = mesh.copy()
         n_vert = len(self.mesh.vertices)
-        # Accepts a numpy array or a plain list. In Stage 2 the mesh is empty and the
-        # field is rebuilt afterwards from the layer contours (see Stage 2).
+        # Array or list. In Stage 2 the mesh is empty and the field is rebuilt from the layer contours.
         self.vertex_deformations = np.asarray(
             params.get("vertex_deformations", np.zeros(n_vert)), dtype=float)
         self.layer_height = params.get("layer_height", 0.2)
 
-        # Precompute deformed mesh
+        # deformed mesh
         self.deformed = self.mesh.copy()
         if n_vert > 0:
             self.start_z = self._first_layer_z(params, self.deformed.bounds[0, 2])
@@ -687,20 +625,20 @@ class ExternalScalarFieldStrategy(BaseSlicingStrategy):
         self.end_z = end_z
         self.num_layers = self._count_layers(self.start_z, end_z, self.layer_height)
 
-        # Setup for pure Numpy IDW (Inverse Distance Weighting) interpolation
+        # inverse distance weighting in pure numpy
         self.pts_2d = self.mesh.vertices[:, :2]
 
     def _interpolate_idw(self, x, y):
-        # K-nearest or simple IDW using numpy
+        # k nearest points
         pt = np.array([x, y])
         dists = np.linalg.norm(self.pts_2d - pt, axis=1)
 
-        # If exact match
+        # exact match
         min_idx = np.argmin(dists)
         if dists[min_idx] < 1e-6:
             return self.vertex_deformations[min_idx]
 
-        # Use K=5 nearest neighbors
+        # use 5 nearest neighbours
         k = min(5, len(dists))
         k_indices = np.argpartition(dists, k)[:k]
 

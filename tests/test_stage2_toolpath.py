@@ -60,9 +60,7 @@ def _square_layer(idx, size):
     return UniversalLayer(layer_index=idx, z_height=float(idx), contours=[_square_ring(size, z=float(idx))])
 
 
-# ---------------------------------------------------------------------------------------------
 # 1. solid skin
-# ---------------------------------------------------------------------------------------------
 def test_cube_skin_layers_are_fully_solid_and_the_core_is_sparse():
     model = _slice(_box())
     assert [l.layer_index for l in model.layers] == list(range(10))
@@ -135,8 +133,7 @@ def test_top_and_bottom_layers_zero_disable_the_skin():
 
 
 def test_sloped_surface_gets_a_solid_ring_over_a_sparse_core():
-    # Cone: every layer is smaller than the one below, so the TOP skin of layer i is the ring
-    # that is not covered by layer i+2 (top_n = 2), and the core below the next two layers stays sparse.
+    # Cone: each layer is smaller than the one below; the top skin of layer i is the ring not covered by layer i+2.
     cone = trimesh.creation.cone(radius=10.0, height=10.0, sections=64)
     model = _slice(cone, layer_height=1.0)
     profile = _profile(top_solid_layers=2, bottom_solid_layers=1)
@@ -166,9 +163,7 @@ def test_gap_in_layer_numbering_is_treated_as_a_surface():
     assert regions[1].sparse.is_empty and regions[3].sparse.is_empty
 
 
-# ---------------------------------------------------------------------------------------------
 # 2. infill linking
-# ---------------------------------------------------------------------------------------------
 def test_solid_cube_mid_layer_has_exactly_one_infill_contour():
     model = _slice(_box())
     layers = {l.layer_index: l for l in StandardToolpathGenerator().generate_features(model, _profile())}
@@ -237,9 +232,7 @@ def test_fill_of_convex_region_is_a_single_chain_and_islands_are_filled_separate
         assert max(xs) < 11 or min(xs) > 29
 
 
-# ---------------------------------------------------------------------------------------------
 # 3. outlines, holes, islands, hygiene
-# ---------------------------------------------------------------------------------------------
 def test_nesting_parity_assigns_holes_and_islands():
     rings = [_square_ring(20), _square_ring(14), _square_ring(8), _square_ring(3)]
     polys = rings_to_polygons(rings)
@@ -310,9 +303,7 @@ def test_base_signature_matches_the_implementation():
     assert base == impl == ["self", "model", "profile"]
 
 
-# ---------------------------------------------------------------------------------------------
 # 4. travel counts (reported, and guarded against regressions)
-# ---------------------------------------------------------------------------------------------
 def _travels_per_layer(traj):
     out = {}
     for w in traj.waypoints:
@@ -341,9 +332,7 @@ def test_travel_counts_per_layer(capsys):
               f"hollow cylinder: {ring_travels}")
 
 
-# ---------------------------------------------------------------------------------------------
 # 5. layer_index through Stage 2 -> Stage 3
-# ---------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("topology", ["planar_3axis_xyz", "trunnion_table_xyzbc", "swivel_head_xyzbc"])
 def test_layer_index_reaches_the_machine_states(topology):
     mesh = trimesh.creation.cylinder(radius=10, height=6, sections=48)
@@ -375,9 +364,7 @@ def test_layer_index_survives_json_and_old_files_still_load(tmp_path):
     assert legacy.layer_index == 0
 
 
-# ---------------------------------------------------------------------------------------------
 # infill overlap into the walls
-# ---------------------------------------------------------------------------------------------
 def _infill_reach(overlap):
     mesh = trimesh.creation.box(extents=(20, 20, 6))
     mesh.apply_translation((0, 0, 3))
