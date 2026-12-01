@@ -1,0 +1,1 @@
+{"kinematic_topology": "trunnion_table_xyzbc", "kinematic_chain": "Generic", "pivot_offset_x": 0.0, "pivot_offset_y": 0.0, "pivot_offset_z": 100.0, "eccentricity_x": 0.0, "eccentricity_y": 0.0, "b_axis_min": -90.0, "b_axis_max": 90.0, "c_axis_min": -36000.0, "c_axis_max": 36000.0}

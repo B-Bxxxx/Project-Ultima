@@ -1,5 +1,5 @@
 """
-Safe evaluation of user-supplied f(x, y) expressions (AGENTS.md: "No Blind Eval").
+Safe evaluation of user-supplied f(x, y) expressions (no blind eval).
 
 The expression is parsed to an AST and validated against a strict whitelist
 BEFORE it is compiled. The compiled code object is then evaluated in a minimal

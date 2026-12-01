@@ -63,14 +63,13 @@ src/
 config/
   functions/       layer functions (JSON), listed in the app
   machines/        machine files (JSON), listed in the app
-  print_profile.json  default print settings
+  print_profile.json  default print settings (used by the tests)
+  machines_experimental/  extra machine files (used by the tests)
 tests/             automatic tests
-docs/              notes on kinematics and known pitfalls
 packaging/         Windows exe build (PyInstaller)
 ```
 
 Own functions and machines are JSON files: copy one from `config/` and edit it.
-Details: `ARCHITECTURE.md` (design), `docs/KINEMATICS.md`, `docs/PITFALLS.md`.
 
 ## Tests
 
