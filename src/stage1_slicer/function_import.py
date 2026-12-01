@@ -9,7 +9,7 @@ A. Expression file   - text (one expression, '#'/'//' comment lines ignored, lin
                        JSON {"expression": "..."}; validated by the AST whitelist (safe_expr).
 B. Data file         - CSV/whitespace text with columns x, y, f (header optional). A complete
                        regular grid is used as is; scattered points are resampled to a regular grid
-                       with inverse-distance weighting. Pure numpy (no scipy, AGENTS.md rule 3).
+                       with inverse-distance weighting. Pure numpy.
 """
 import json
 import os
