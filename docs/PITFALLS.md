@@ -75,8 +75,6 @@ Problems and traps met while building the pipeline - raw material for the docume
 * A branch that deletes unrelated files can look like a successful implementation - always diff against main before merging.
 * Update ARCHITECTURE.md in the same commit as the code (AGENTS.md rule 2).
 
-* `pipeline_cli.py` is unused by the author and still hardcodes a 10x10 cylinder and the old machine config; it is not maintained (decision: leave it).
-
 * Ramp contact-only without pre-layers dropped overhang material below the first full layer (Part69: ~1650 mm3 of 26900) - fixed with pre-layers. Slicing in a plane that contains a flat face gave open contours ("skipping an open contour") - fixed by nudging the plane. Known limit: non-contact material lower than one layer height above the bed (e.g. a chamfered underside) is not printed by the pre-layers.
 
 ## Machine origin / rotary axis position (`c_axis_x/y/z`)
@@ -96,7 +94,7 @@ Problems and traps met while building the pipeline - raw material for the docume
 
 ## Joint-space interpolation (Stage 3 `refine.py`, `joint_tolerance`)
 - The firmware moves between two G-code points with X, Y, Z, B and C all changing LINEARLY in time. On a straight part-frame segment along which C (or B) changes a lot (an infill line or a wall near the centre of a cone, where C follows the azimuth) the nozzle therefore deposits an arc: the layer showed swirling infill and notched walls (test "5P-1", layer 2: median 0.3 mm, p90 1 mm, max 3.6 mm off).
-- `stage3_kinematics.refine.solve_refined` (used by the GUI and the CLI instead of `solver.solve`): solves, measures the deviation in the PART frame at 1/4, 1/2, 3/4 of every extruding segment through the solver's inverse (`to_part_batch`), splits the segments over `joint_tolerance` (machine file parameter, default 0.02 mm, 0 = off) at their midpoint (volume halved, layer/feature kept) and solves again (max 14 rounds, point-count guard, warning if it stops early). Travel moves and 3-axis machines are not touched.
+- `stage3_kinematics.refine.solve_refined` (used by the GUI instead of `solver.solve`): solves, measures the deviation in the PART frame at 1/4, 1/2, 3/4 of every extruding segment through the solver's inverse (`to_part_batch`), splits the segments over `joint_tolerance` (machine file parameter, default 0.02 mm, 0 = off) at their midpoint (volume halved, layer/feature kept) and solves again (max 14 rounds, point-count guard, warning if it stops early). Travel moves and 3-axis machines are not touched.
 - Cost: more G-code points where C changes fast (a cone of r=15: 35k -> 66k points, ~20 s for the refinement).
 - Solvers that cannot be inverted (`to_part_batch` returns None) are never refined.
 

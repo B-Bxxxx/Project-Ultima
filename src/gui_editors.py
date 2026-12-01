@@ -61,7 +61,6 @@ class _JsonEditor(QDialog):
     def _template(self) -> Dict[str, Any]:
         raise NotImplementedError
 
-    # --------------------------------------------------------------------------------------
     def load_dict(self, d: Dict[str, Any], source: str = ""):
         self.source = source
         self.text.setPlainText(json.dumps(d, indent=2, ensure_ascii=False))     # triggers validation

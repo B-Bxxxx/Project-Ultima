@@ -5,18 +5,15 @@ from src.stage3_kinematics.registry import KinematicsRegistry
 
 @KinematicsRegistry.register("swivel_head_xyzbc")
 class SwivelHeadXYZBCSolver(BaseKinematicSolver):
-    """
-    Kinematic solver for a 5-axis swivel head setup.
-    Tool head tilts and rotates instead of the bed.
-    """
+    """Solver for a 5-axis swivel head: the head tilts and rotates instead of the bed."""
     def solve(self, trajectory: CLDataTrajectory, config: MachineConfig) -> MachineTrajectory:
         states = []
 
         px, py, pz = config.pivot_offset_x, config.pivot_offset_y, config.pivot_offset_z
         ex, ey = config.eccentricity_x, config.eccentricity_y
-        b_off = config.b_axis_offset_deg                           # machine B of the level table
+        b_off = config.b_axis_offset_deg  # machine B of the level table
         b_min, b_max = config.b_axis_min - b_off, config.b_axis_max - b_off
-        b_sign = -1.0 if config.b_axis_dir < 0 else 1.0           # direction of the machine's B / C relative to the program's
+        b_sign = -1.0 if config.b_axis_dir < 0 else 1.0  # direction of the machine's B / C relative to the program's
         c_sign = -1.0 if config.c_axis_dir < 0 else 1.0
         c_min, c_max = config.c_axis_min, config.c_axis_max
         if b_sign < 0:
@@ -28,8 +25,7 @@ class SwivelHeadXYZBCSolver(BaseKinematicSolver):
         b_angles = []
         valid_waypoints = []
 
-        # Tool normal T_m = [I, J, K]
-        # For a swivel head, the tool orientation is controlled by B (tilt) and C (rot)
+        # tool normal T_m = [I, J, K]; a swivel head is oriented by B (tilt) and C (rotation)
         for wp in trajectory.waypoints:
             norm = np.sqrt(wp.i**2 + wp.j**2 + wp.k**2)
             if norm < 1e-6:
@@ -37,13 +33,7 @@ class SwivelHeadXYZBCSolver(BaseKinematicSolver):
             else:
                 i, j, k = wp.i / norm, wp.j / norm, wp.k / norm
 
-            # For swivel head, the tool points downward. Assuming neutral is K=1.
-            # Normal N = [ sin(B)cos(C), sin(B)sin(C), cos(B) ] (sign depends on kinematics)
-            # Let's say tilt B is around Y, rot C around Z.
-            # T = R_C(C) * R_B(B) * [0, 0, 1]^T
-            # I = sin(B)cos(C)
-            # J = sin(B)sin(C)
-            # K = cos(B)
+            # The tool points down: T = R_C(C) * R_B(B) * [0, 0, 1], so I = sin(B)cos(C), J = sin(B)sin(C), K = cos(B).
 
             b_rad = np.arccos(np.clip(k, -1.0, 1.0))
             b_deg = np.degrees(b_rad)
@@ -69,11 +59,10 @@ class SwivelHeadXYZBCSolver(BaseKinematicSolver):
 
             P = np.array([wp.x, wp.y, wp.z])
 
-            # Swivel head tool center point offset calculation
-            # Tool pivot offset vector
+            # tool centre point offset: pivot to tool tip vector
             P_pivot = np.array([px, py, pz])
 
-            # Rotation matrices
+            # rotation matrices
             cos_c, sin_c = np.cos(c_rad), np.sin(c_rad)
             R_C = np.array([
                 [cos_c, -sin_c, 0],
@@ -88,11 +77,10 @@ class SwivelHeadXYZBCSolver(BaseKinematicSolver):
                 [-sin_b, 0, cos_b]
             ])
 
-            # TCP offset = R_C * R_B * -P_pivot + P_pivot
-            # (Where P_pivot is distance from pivot to tool tip)
+            # TCP offset = P_pivot - R_C * R_B * P_pivot
             offset = P_pivot - R_C @ (R_B @ P_pivot)
 
-            P_mach = P + offset + np.array([config.c_axis_x, config.c_axis_y, config.c_axis_z])    # part origin on the bed
+            P_mach = P + offset + np.array([config.c_axis_x, config.c_axis_y, config.c_axis_z])  # part origin on the bed
 
             state = MachineStateVector(
                 x=float(P_mach[0]), y=float(P_mach[1]), z=float(P_mach[2]),
@@ -113,18 +101,15 @@ class SwivelHeadXYZBCSolver(BaseKinematicSolver):
         c = np.radians(S[:, 4] * (-1.0 if config.c_axis_dir < 0 else 1.0))
         px, py, pz = config.pivot_offset_x, config.pivot_offset_y, config.pivot_offset_z
         cb, sb, cc, sc = np.cos(b), np.sin(b), np.cos(c), np.sin(c)
-        ax, ay, az = cb * px + sb * pz, py, -sb * px + cb * pz            # R_B pivot
-        rx, ry, rz = cc * ax - sc * ay, sc * ax + cc * ay, az              # R_C R_B pivot
+        ax, ay, az = cb * px + sb * pz, py, -sb * px + cb * pz  # R_B pivot
+        rx, ry, rz = cc * ax - sc * ay, sc * ax + cc * ay, az  # R_C R_B pivot
         off = np.column_stack([px - rx, py - ry, pz - rz])
         return S[:, :3] - off - np.array([config.c_axis_x, config.c_axis_y, config.c_axis_z])
 
 
 @KinematicsRegistry.register("planar_3axis_xyz")
 class Cartesian3AxisSolver(BaseKinematicSolver):
-    """
-    Standard 3-axis Cartesian machine solver.
-    Obeys standard XYZ moves, but logs warning if surface tilt exceeds machine limits.
-    """
+    """Solver for a 3-axis Cartesian machine; warns if the surface tilt exceeds the machine limit."""
     def solve(self, trajectory: CLDataTrajectory, config: MachineConfig) -> MachineTrajectory:
         states = []
         import logging
@@ -134,7 +119,7 @@ class Cartesian3AxisSolver(BaseKinematicSolver):
         max_tilt = config.max_3axis_tilt_deg
 
         for wp in trajectory.waypoints:
-            # Check tilt warning
+            # tilt warning
             norm = np.sqrt(wp.i**2 + wp.j**2 + wp.k**2)
             if norm > 1e-6:
                 k = wp.k / norm
@@ -147,7 +132,7 @@ class Cartesian3AxisSolver(BaseKinematicSolver):
             state = MachineStateVector(
                 x=wp.x + config.c_axis_x, y=wp.y + config.c_axis_y, z=wp.z + config.c_axis_z,
                 b=0.0, c=0.0,
-                tool_alignment=tool_alignment(wp, (0.0, 0.0, 1.0)),      # the nozzle of a 3-axis machine is always vertical
+                tool_alignment=tool_alignment(wp, (0.0, 0.0, 1.0)),  # the nozzle of a 3-axis machine is always vertical
                 extrusion_volume=wp.extrusion_volume, feedrate=wp.feedrate, is_travel_move=wp.is_travel_move,
                 feature_type=wp.feature_type,
                 layer_index=wp.layer_index

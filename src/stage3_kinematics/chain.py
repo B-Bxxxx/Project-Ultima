@@ -1,35 +1,27 @@
 """
-Mathematical description of a machine's axis chain (used by the parallel `generic_chain` solver).
+Description of a machine's axis chain (used by the generic_chain solver).
 
-A chain is two lists of joints, each listed OUTERMOST FIRST (= "who carries whom"):
+A chain has two lists of joints, outermost first (who carries whom):
+    "tool":  joints between the machine base and the nozzle
+    "table": joints between the machine base and the part
 
-    "tool":  joints between the machine base and the nozzle      (the nozzle sits at the end of this list)
-    "table": joints between the machine base and the printed part (the part sits at the end of this list)
-
-A joint is given in the machine's ZERO POSE (all joints at 0), in the machine base frame:
-
+A joint is given in the zero pose (all joints at 0), in the machine base frame:
     {"axis": "B", "type": "rotary", "origin": [px, pz], "sign": 1, "min": -90, "max": 90}
     {"axis": "X", "type": "linear", "direction": [1,0,0], "sign": 1}
 
-A rotary axis letter fixes its direction (A about X, B about Y, C about Z; "direction" may be given but must match),
-`origin` gives the two coordinates of the axis line (A: y z, B: x z, C: x y; or `point`: any 3D point on it),
-a linear joint has a free `direction` (the translation direction),
-`sign` (+1/-1) the direction of the machine's axis value relative to that mathematical direction (machine value =
-sign * mathematical value), `min`/`max` the limits of the MACHINE value, `continuous` a rotary axis that may wind
-around freely (its angle is re-chosen at every travel move, see base.resolve_c_angles). If `continuous` is left out it
-follows from the range: a range of 360 deg or more (or no limits at all) can turn around, a smaller one cannot.
+- A rotary axis letter fixes its direction (A about X, B about Y, C about Z); origin gives the two other
+  coordinates of the axis line (A: y z, B: x z, C: x y), or "point" gives any 3D point on it.
+- A linear joint has a free direction.
+- sign (+1/-1): machine value = sign * mathematical value. min/max limit the machine value.
+- continuous: the rotary axis may wind freely. If left out, a range of 360 deg or more (or none) means true.
 
-Product of exponentials: T_branch = T_1(q_1) T_2(q_2) ... T_n(q_n), every T_j built from its zero-pose axis.
-Position of the nozzle tip in the base frame:  T_tool(tip).  Position of a part point P:  T_table(P + part_origin).
-The nozzle axis (zero pose `tool_axis`) must lie along the layer normal N (part frame):  R_tool tool_axis = R_table N.
+Position of the nozzle tip: T_tool(tip). Position of a part point P: T_table(P + part_origin).
+The nozzle axis must lie along the layer normal N: R_tool tool_axis = R_table N.
 
-Two equivalent ways to write a chain:
-  * list form:   "tool": [joints...], "table": [joints...]   (X, Y, Z written out as linear joints)
-  * nested form: "head": {"A": {..., "carries": {"B": {...}}}}, "table": {...}   (the hierarchy is the indentation; a missing
-    or empty section is left out; X, Y, Z are implicit, outermost on the head, signs from "linear_signs": [1,1,1];
-    "limits": [min, max] replaces "min"/"max"). Both give the same Chain.
+Two ways to write a chain: the list form above, or a nested form ("head": {"A": {..., "carries": {"B": {...}}}},
+"table": {...}) where X, Y, Z are implicit, signs come from "linear_signs" and "limits": [min, max] replaces min/max.
+Every number may be an expression of the machine file parameters ("-pivot_offset_x").
 
-Every number may be an expression of the machine file's parameters ("-pivot_offset_x", "c_axis_x + eccentricity_x").
 """
 import ast
 import operator
@@ -43,8 +35,7 @@ from src.common.param_spec import SpecError
 AXIS_NAMES = ("X", "Y", "Z", "A", "B", "C")
 LINEAR_NAMES = ("X", "Y", "Z")
 ROTARY_NAMES = ("A", "B", "C")
-# A rotary axis letter fixes its direction: A turns about X, B about Y, C about Z (right-handed). Where the axis lies
-# (its origin) is free: a line parallel to X/Y/Z is fixed by TWO coordinates (A: y z, B: x z, C: x y).
+# A rotary axis letter fixes its direction (A: X, B: Y, C: Z); its origin is two coordinates (A: y z, B: x z, C: x y).
 ROTARY_DIRECTION = {"A": (1.0, 0.0, 0.0), "B": (0.0, 1.0, 0.0), "C": (0.0, 0.0, 1.0)}
 ROTARY_ORIGIN_COORDS = {"A": (1, 2), "B": (0, 2), "C": (0, 1)}
 _BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
@@ -138,7 +129,7 @@ class Chain:
     def rotaries(self):
         return [j for j in self.joints if j.rotary]
 
-    # ---------------------------------------------------------------- parsing / serialising
+    # parsing / serialising
     @classmethod
     def parse(cls, raw: Any, params: Optional[Dict[str, Any]] = None, where: str = "") -> "Chain":
         params = params or {}
@@ -308,7 +299,7 @@ class Chain:
                 "tool_axis": [float(x) for x in self.tool_axis]}
 
 
-# ------------------------------------------------------------------------------------ geometry (vectorised)
+# geometry (vectorised)
 def rodrigues(axis: np.ndarray, theta: np.ndarray) -> np.ndarray:
     """(n,3,3) rotations about the unit `axis` by the angles `theta` (rad)."""
     th = np.asarray(theta, float)

@@ -64,7 +64,7 @@ class Centerline:
         self.tangents = d1 / sp[:, None]
         self.curvatures = np.linalg.norm(np.cross(d1, d2), axis=1) / sp ** 3
 
-    # ------------------------------------------------------------------ queries
+    # queries
     def point_at(self, s: float) -> np.ndarray:
         s = np.clip(s, 0.0, self.length)
         return np.array([np.interp(s, self.s, self.points[:, k]) for k in range(3)])
@@ -82,7 +82,7 @@ class Centerline:
         kmax = float(self.curvatures.max())
         return float("inf") if kmax < 1e-9 else 1.0 / kmax
 
-    # ------------------------------------------------------------------ files
+    # files
     def to_dict(self, step_mm: float = 1.0) -> dict:
         pts = _resample(self.points, step_mm)
         return {"format": FORMAT, "version": VERSION, "unit": "mm",
@@ -104,7 +104,7 @@ class Centerline:
     def from_points(cls, points, **kw) -> "Centerline":
         return cls(points, **kw)
 
-    # ------------------------------------------------------------------ extraction from a tube mesh
+    # extraction from a tube mesh
     @staticmethod
     def end_caps(mesh) -> Tuple[Tuple[np.ndarray, np.ndarray], Tuple[np.ndarray, np.ndarray]]:
         """The two planar end caps of a tube: [(centre, outward normal), ...], the two largest flat facets of equal area."""
@@ -180,9 +180,8 @@ class Centerline:
         from shapely.geometry import Point, Polygon
         pn = Point(float((near - origin) @ a), float((near - origin) @ b))
         disc = pn.buffer(reach, 32)
-        # The loop the axis runs through. A hollow tube has several nested loops (outer wall, ribs, bore): the innermost one that still
-        # contains the predicted point is the most reliable - ribs and flanges bias the centroid of the outer loop. Close to a bend
-        # the plane can merge several limbs of the part into one loop, so every loop is clipped to a disc around the predicted point.
+        # Use the innermost loop that contains the predicted point (the bore of a hollow tube); ribs and flanges bias the outer loop.
+        # Near a bend the plane can merge several limbs into one loop, so every loop is clipped to a disc around the point.
         best = None
         for loop in sec.discrete:
             Q = np.asarray(loop)

@@ -1,23 +1,14 @@
 """
-Stage 2: toolpath generation.
+Stage 2: toolpath generation (UniversalSlicedModel -> CLDataTrajectory).
 
-UniversalSlicedModel (raw Stage 1 layer outlines)  ->  CLDataTrajectory (walls, solid shells,
-sparse infill, travel moves).
-
-Pipeline per model:
-  1. Outline pass   - turn the closed contours of every layer into shapely polygons
-                      (nesting-depth parity decides what is a hole and what is an island),
-                      generate the wall rings and the infill region
-                      (outline eroded by the wall offsets).
-  2. Shell pass     - compare every layer's infill region with its neighbours
-                      (by layer_index, never by z) to find the top / bottom solid skin;
-                      everything else is sparse infill.
-  3. Fill pass      - scanline fill of every region, per connected polygon, joined into
-                      zigzag chains only where the straight link stays inside the region.
-  4. Trajectory     - project every 2D point back to 3D with the Stage 1 strategy and emit
-                      waypoints (travel moves between non-adjacent contours).
+1. Outline pass: closed contours become shapely polygons (nesting depth decides hole or island),
+   then wall rings and the infill region are made.
+2. Shell pass: each infill region is compared with its neighbours (by layer_index) to find top/bottom skin.
+3. Fill pass: scanline fill, joined into zigzag chains where the link stays inside the region.
+4. Trajectory: 2D points are projected back to 3D by the Stage 1 strategy; travel moves link the contours.
 
 The input model is never modified.
+
 """
 import logging
 import math
@@ -42,33 +33,27 @@ from src.stage2_toolpath.simplify import simplify_path
 
 logger = logging.getLogger(__name__)
 
-# Print order of the features of one layer. Walls are printed per outline from the innermost
-# wall to the outer wall, then the solid skin, then the sparse infill.
+# print order of the features of one layer: walls (inner to outer), solid skin, sparse infill
 FEATURE_ORDER = ("skirt", "brim", "inner_wall", "outer_wall", "bottom_solid", "top_solid", "infill")
 
-# Scanline angle (deg) of solid skin layers; alternates sign with the layer index.
+# scanline angle of solid skin, alternates sign with the layer index
 SOLID_INFILL_ANGLE_DEG = 45.0
 
-# Geometry tolerances, relative to the nozzle diameter.
-SLIVER_TOLERANCE_FACTOR = 0.02    # slivers thinner than 2x this are numerical noise
-MIN_REGION_AREA_FACTOR = 0.25     # regions smaller than factor * nozzle^2 are not printable
-# A zigzag link may leave the region by at most this fraction of the line spacing.
+# tolerances relative to the nozzle diameter
+SLIVER_TOLERANCE_FACTOR = 0.02  # slivers thinner than 2x this are noise
+MIN_REGION_AREA_FACTOR = 0.25  # regions smaller than factor * nozzle^2 are not printable
+# a zigzag link may leave the region by this fraction of the line spacing
 LINK_TOLERANCE_FACTOR = 0.1
 
-# Wall direction: every outer ring runs counter-clockwise and every hole clockwise (shapely orient sign=+1),
-# so the material is always on the left of the nozzle - in every layer and for every wall level.
+# outer rings run counter-clockwise and holes clockwise, so the material is always left of the nozzle
 WALL_ORIENTATION = 1.0
 
 _EMPTY = sg.Polygon()
 
 
 def start_at_seam(coords: Sequence[Tuple[float, float]], angle_deg: Optional[float]) -> List[Tuple[float, float]]:
-    """
-    Rotates a closed ring so that it starts (and ends) at its seam: the point farthest in the direction
-    `angle_deg` (0 = +X, 90 = +Y, counter-clockwise). Every ring of every layer and wall level then starts
-    on the same side of the part, so the seam is one clean line. When a straight edge faces that direction
-    (several vertices tie) the seam is the middle of that edge - a vertex is inserted there. angle_deg=None
-    keeps the ring as it is.
+    """Rotates a closed ring so it starts at its seam, the point farthest in direction angle_deg (0 = +X, 90 = +Y).
+    If a straight edge faces that way, the seam is the middle of that edge.
     """
     pts = [tuple(c) for c in coords]
     if angle_deg is None or len(pts) < 4:
@@ -82,12 +67,12 @@ def start_at_seam(coords: Sequence[Tuple[float, float]], angle_deg: Optional[flo
         k = int(cand[0])
     else:
         t = ring[cand] @ perp
-        q = d * s.max() + perp * 0.5 * (t.min() + t.max())               # middle of the edge facing the seam
+        q = d * s.max() + perp * 0.5 * (t.min() + t.max())  # middle of the edge facing the seam
         nxt = np.roll(ring, -1, axis=0)
         ab = nxt - ring
         u = np.clip(np.einsum("ij,ij->i", q - ring, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-18), 0.0, 1.0)
         dist = np.linalg.norm(ring + u[:, None] * ab - q, axis=1)
-        e = int(np.argmin(dist))                                          # the segment e -> e+1 holds q
+        e = int(np.argmin(dist))  # the segment e -> e+1 holds q
         vert = np.flatnonzero(np.linalg.norm(ring - q, axis=1) < 1e-9)
         if len(vert):
             k = int(vert[0])
@@ -98,9 +83,7 @@ def start_at_seam(coords: Sequence[Tuple[float, float]], angle_deg: Optional[flo
     return [tuple(map(float, p)) for p in out] + [tuple(map(float, out[0]))]
 
 
-# ----------------------------------------------------------------------------------------------
-# Shapely helpers
-# ----------------------------------------------------------------------------------------------
+# shapely helpers
 def _polygons_of(geom: Optional[BaseGeometry]) -> List[sg.Polygon]:
     """Flatten any geometry into its Polygon parts (lines and points are dropped)."""
     if geom is None or geom.is_empty:
@@ -148,11 +131,7 @@ def _clean(geom: BaseGeometry, tol: float, min_area: float) -> BaseGeometry:
 
 def _exposed(region: BaseGeometry, neighbours: Sequence[BaseGeometry],
              tol: float, min_area: float) -> BaseGeometry:
-    """
-    The part of `region` that is NOT covered by ALL the neighbour regions.
-    A missing neighbour (empty region: beyond the first / last layer, or a gap in the layer
-    numbering) means the whole region is exposed.
-    """
+    """The part of region not covered by all neighbour regions. A missing neighbour means all of it is exposed."""
     if region.is_empty:
         return _EMPTY
     covered = None
@@ -168,12 +147,9 @@ def _exposed(region: BaseGeometry, neighbours: Sequence[BaseGeometry],
 
 
 def rings_to_polygons(contours: Sequence[SpatialContour], layer_index: Optional[int] = None) -> List[sg.Polygon]:
-    """
-    Builds the printable outlines of one layer from its closed contours.
+    """Printable outlines of one layer from its closed contours.
 
-    Nesting depth decides the role of a ring: even depth = outer boundary (a part or an island),
-    odd depth = hole of its smallest enclosing ring. An island inside a hole is therefore an
-    outline of its own. Open or self-intersecting contours are skipped with a warning.
+    Even nesting depth = outer boundary, odd depth = hole. Open or self-intersecting contours are skipped with a warning.
     """
     tag = f"Layer {layer_index}" if layer_index is not None else "Layer"
     rings: List[sg.Polygon] = []
@@ -205,9 +181,9 @@ def rings_to_polygons(contours: Sequence[SpatialContour], layer_index: Optional[
     depth: Dict[int, int] = {}
     for pos, i in enumerate(order):
         container = None
-        for j in order[:pos]:                      # only larger rings can contain ring i
+        for j in order[:pos]:  # only larger rings can contain ring i
             if rings[j].contains(rings[i]):
-                container = j                      # the last match is the smallest container
+                container = j  # the last match is the smallest container
         parent[i] = container
         depth[i] = 0 if container is None else depth[container] + 1
 
@@ -219,19 +195,10 @@ def rings_to_polygons(contours: Sequence[SpatialContour], layer_index: Optional[
     return polygons
 
 
-# ----------------------------------------------------------------------------------------------
-# Fill
-# ----------------------------------------------------------------------------------------------
+# fill
 def fill_region(region: BaseGeometry, spacing: float, angle_deg: float,
                 link_tol: Optional[float] = None) -> List[List[Tuple[float, float]]]:
-    """
-    Parallel-line fill of `region` as zigzag chains.
-
-    Every connected polygon of the region is filled on its own. Consecutive scanlines are joined
-    into one chain only if the straight link between them lies inside
-    region.buffer(link_tol) (default 0.1 * spacing); otherwise a new chain starts, i.e. a real
-    travel move. Returns a list of chains (lists of (x, y) points).
-    """
+    """Parallel-line fill of region as zigzag chains. Scanlines are joined only if the link lies inside region.buffer(link_tol)."""
     if spacing <= 0:
         raise ValueError("spacing must be positive")
     if link_tol is None:
@@ -244,12 +211,12 @@ def fill_region(region: BaseGeometry, spacing: float, angle_deg: float,
 
 def _fill_polygon(poly: sg.Polygon, spacing: float, angle_deg: float,
                   link_tol: float) -> List[List[Tuple[float, float]]]:
-    # Work in a frame where the scanlines are vertical (x = const).
+    # work in a frame where the scanlines are vertical
     rot = affinity.rotate(poly, angle_deg, origin=(0.0, 0.0))
     minx, miny, maxx, maxy = rot.bounds
     zone = prep(rot.buffer(link_tol))
 
-    lines: List[List[Tuple[float, float, float]]] = []     # per scanline: (x, y_low, y_high)
+    lines: List[List[Tuple[float, float, float]]] = []  # per scanline: (x, y_low, y_high)
     for x in np.arange(minx + spacing / 2.0, maxx, spacing):
         probe = sg.LineString([(x, miny - 1.0), (x, maxy + 1.0)])
         try:
@@ -291,7 +258,7 @@ def _fill_polygon(poly: sg.Polygon, spacing: float, angle_deg: float,
                     if best is not None and dist >= best[0]:
                         continue
                     if not zone.covers(sg.LineString([cur, start])):
-                        continue                      # the link would leave the region
+                        continue  # the link would leave the region
                     best = (dist, sj, start, end)
                 if best is None:
                     break
@@ -307,18 +274,15 @@ def _fill_polygon(poly: sg.Polygon, spacing: float, angle_deg: float,
             for chain in rot_chains]
 
 
-# ----------------------------------------------------------------------------------------------
-# Per-layer plan
-# ----------------------------------------------------------------------------------------------
+# per-layer plan
 @dataclass
 class LayerRegions:
     """Shapely description of one layer (XY plane)."""
     layer_index: int
-    polygons: List[sg.Polygon] = field(default_factory=list)   # printable outlines (holes included)
-    # wall rings per outline: [(level, ring coords, chain)], level 0 = outer wall; a chain is the series of
-    # nested rings of one boundary (the outer outline, or one hole), from the innermost wall to the outer wall
+    polygons: List[sg.Polygon] = field(default_factory=list)  # printable outlines (holes included)
+    # wall rings per outline: (level, ring, chain); level 0 = outer wall; a chain is the nested rings of one boundary
     wall_groups: List[List[Tuple[int, List[Tuple[float, float]], int]]] = field(default_factory=list)
-    region: BaseGeometry = _EMPTY          # infill region = outlines eroded by all walls
+    region: BaseGeometry = _EMPTY  # infill region = outlines eroded by all walls
     bottom_solid: BaseGeometry = _EMPTY
     top_solid: BaseGeometry = _EMPTY
     sparse: BaseGeometry = _EMPTY
@@ -347,19 +311,13 @@ def brim_loops(width: float, nozzle: float) -> int:
 
 
 def brim_rings(polygons, width: float, nozzle: float, seam_angle_deg=None):
-    """
-    Brim loops around the OUTSIDE of the given outlines: as many nozzle-wide loops as fit in `width`,
-    the outermost first. Loop k runs k*nozzle outside the outline (the outer wall is centred on it).
-    """
+    """Brim loops around the outside of the outlines, outermost first."""
     n = brim_loops(width, nozzle)
     return _outside_rings(polygons, [k * nozzle for k in range(n, 0, -1)], seam_angle_deg)
 
 
 def skirt_rings(polygons, loops: int, distance: float, nozzle: float, brim_width: float = 0.0, seam_angle_deg=None):
-    """
-    `loops` free-standing loops around the outlines (and the brim), the innermost `distance` away from the
-    outermost brim loop (or from the outline without a brim); the outermost loop first.
-    """
+    """Free-standing skirt loops around the outlines (and the brim), outermost first."""
     if loops <= 0:
         return []
     start = brim_loops(brim_width, nozzle) * nozzle + distance + 0.5 * nozzle
@@ -367,13 +325,9 @@ def skirt_rings(polygons, loops: int, distance: float, nozzle: float, brim_width
 
 
 class StandardToolpathGenerator(BaseToolpathGenerator):
-    """
-    Stage 2 Toolpath Generator.
-    Converts UniversalSlicedModel to CLDataTrajectory by generating walls, solid skin and sparse
-    infill, inserting travel moves and calculating extrusion volumes.
-    """
+    """Stage 2 toolpath generator: walls, solid skin, sparse infill, travel moves and extrusion volumes."""
 
-    # -- helpers ---------------------------------------------------------------------------
+    # helpers
     def _subdivide_segment(self, p1, p2, max_len):
         dist = math.dist(p1, p2)
         if dist <= max_len:
@@ -396,11 +350,11 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
         import trimesh
         from src.stage1_slicer.math_strategies import build_strategy
         strat_name = model.metadata["strategy"]
-        # The strategies only need their math here, so an empty mesh is enough.
+        # an empty mesh is enough, only the math is needed
         strategy = build_strategy(strat_name, trimesh.Trimesh(), model.metadata)
 
         if strat_name == "external_field":
-            # Rebuild the IDW field from ALL layer boundaries
+            # rebuild the IDW field from all layer boundaries
             pts_2d = []
             vertex_deformations = []
             for lyr in model.layers:
@@ -417,13 +371,10 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                 strategy.vertex_deformations = np.array(vertex_deformations)
         return strategy
 
-    # -- outline + shell passes --------------------------------------------------------------
+    # outline and shell passes
     def compute_layer_regions(self, model: UniversalSlicedModel,
                               profile: MinimalPrintProfile, strategy=None) -> Dict[int, LayerRegions]:
-        """
-        Outlines, walls and the infill split (bottom solid / top solid / sparse) of every layer,
-        keyed by layer_index. Pure shapely, no 3D projection.
-        """
+        """Outlines, walls and the infill split (bottom solid, top solid, sparse) of every layer, keyed by layer_index."""
         if profile.infill_pattern != "lines":
             logger.warning("infill_pattern '%s' is not implemented; using 'lines'.", profile.infill_pattern)
         offset = profile.nozzle_diameter
@@ -434,7 +385,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
         for layer in model.layers:
             plan = LayerRegions(layer_index=layer.layer_index)
             contours = layer.contours
-            if strategy is not None and getattr(strategy, "uses_chart", False):     # layers that are not graphs over the bed XY
+            if strategy is not None and getattr(strategy, "uses_chart", False):  # layers that are not graphs over the bed XY
                 contours = [SpatialContour(points=[(float(u), float(v), 0.0) for u, v in strategy.chart_points(c.points, layer.layer_index)],
                                            normals=c.normals, feature_type=c.feature_type) for c in contours]
             plan.polygons = rings_to_polygons(contours, layer.layer_index)
@@ -446,7 +397,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
             region_parts = []
             for outline in plan.polygons:
                 group: List[Tuple[int, List[Tuple[float, float]], int]] = []
-                prev: List[Tuple[int, sg.LinearRing]] = []          # (chain, ring) of the previous wall level
+                prev: List[Tuple[int, sg.LinearRing]] = []  # (chain, ring) of the previous wall level
                 n_chains = 0
                 current: BaseGeometry = outline
                 for level in range(profile.num_perimeters):
@@ -458,7 +409,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                         ring_list.append(cp.exterior)
                         ring_list.extend(cp.interiors)
                     for lr in ring_list:
-                        # the ring continues the nearest ring of the previous level (the same boundary, one wall in)
+                        # the ring continues the nearest ring of the previous level
                         if prev:
                             chain = min(prev, key=lambda pc: pc[1].distance(lr))[0]
                         else:
@@ -497,18 +448,15 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
             plan.sparse = region if solid.is_empty else _clean(region.difference(solid), tol, min_area)
         return plans
 
-    # -- feature generation (2D -> 3D contours) ---------------------------------------------
+    # feature generation (2D to 3D contours)
     def generate_features(self, model: UniversalSlicedModel,
                           profile: MinimalPrintProfile) -> List[UniversalLayer]:
-        """
-        Returns NEW layers whose contours are the printable features (outer_wall, inner_wall,
-        bottom_solid, top_solid, infill) in print order. The input model is not modified.
-        """
+        """New layers whose contours are the printable features, in print order. The input model is not modified."""
         strategy = self._build_strategy(model)
         plans = self.compute_layer_regions(model, profile, strategy)
         out_layers: List[UniversalLayer] = []
         ordered_layers = sorted(model.layers, key=lambda l: l.layer_index)
-        # the first layer that has any printable outline carries the brim
+        # the first layer with a printable outline carries the brim
         first_layer = next((l for l in ordered_layers if plans[l.layer_index].polygons), None)
 
         for layer in ordered_layers:
@@ -516,7 +464,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
             layer_idx = layer.layer_index
 
             contours: List[SpatialContour] = []
-            chart_state = {"last": None}                  # last planned point in the layer chart (only for chart strategies)
+            chart_state = {"last": None}  # last planned point in the layer chart (chart strategies only)
 
             def add_contour(coords, f_type, _layer=layer, _idx=layer_idx):
                 if len(coords) < 2:
@@ -536,7 +484,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                     normals = [(0.0, 0.0, 1.0)] * len(pts)
                     thicknesses = [profile.layer_height] * len(pts)
                 if f_type in ("skirt", "brim"):
-                    thicknesses = [float(profile.layer_height)] * len(pts)     # on the bed: the nominal bead, not the function's local gap
+                    thicknesses = [float(profile.layer_height)] * len(pts)  # on the bed: the nominal bead, not the local gap
                 tol = profile.infill_path_tolerance if f_type == "infill" else profile.path_tolerance
                 if tol > 0.0 and len(pts) > 2:
                     keep, h_eff = simplify_path(pts, normals, thicknesses, tol, profile.min_segment_length,
@@ -547,7 +495,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                 contours.append(SpatialContour(points=pts, normals=normals,
                                                thicknesses=thicknesses, feature_type=f_type))
 
-            # 0. skirt and brim: only around the very first layer
+            # skirt and brim: first layer only
             if profile.skirt_loops > 0 and layer is first_layer:
                 for ring in skirt_rings(plan.polygons, profile.skirt_loops, profile.skirt_distance,
                                         profile.nozzle_diameter, profile.brim_width, profile.seam_angle_deg):
@@ -556,9 +504,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                 for ring in brim_rings(plan.polygons, profile.brim_width, profile.nozzle_diameter, profile.seam_angle_deg):
                     add_contour(ring, "brim")
 
-            # 1. walls: per outline from the innermost wall to the outer wall
-            # (one boundary - the outline or a hole - is printed in one go, wall after wall; the next boundary is
-            # the nearest one: no jumping between the outline and its holes level by level)
+            # walls: one boundary at a time, from the innermost wall to the outer wall
             for group in plan.wall_groups:
                 chains: Dict[int, List[Tuple[int, List[Tuple[float, float]]]]] = {}
                 for lv, ring, chain in group:
@@ -572,24 +518,24 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                     def start_dist(c):
                         if pos is None:
                             return 0.0
-                        first = max(chains[c], key=lambda t: t[0])[1][0]       # innermost ring of the chain
+                        first = max(chains[c], key=lambda t: t[0])[1][0]  # innermost ring of the chain
                         return math.dist(pos, first)
                     nxt = min(remaining, key=start_dist)
                     remaining.remove(nxt)
                     for lv, ring in sorted(chains[nxt], key=lambda t: -t[0]):
                         add_contour(ring, "outer_wall" if lv == 0 else "inner_wall")
 
-            # 2. solid skin (100 % density, +-45 deg alternating per layer)
+            # solid skin (alternating +-45 deg per layer)
             solid_angle = SOLID_INFILL_ANGLE_DEG if layer_idx % 2 == 0 else -SOLID_INFILL_ANGLE_DEG
             solid_spacing = profile.nozzle_diameter
-            grow = profile.infill_overlap * profile.nozzle_diameter      # small overlap into the wall / between skin and core
+            grow = profile.infill_overlap * profile.nozzle_diameter  # small overlap into the wall and between skin and core
             for f_type, geom in (("bottom_solid", plan.bottom_solid), ("top_solid", plan.top_solid)):
                 if grow > 0 and not geom.is_empty:
                     geom = geom.buffer(grow)
                 for chain in fill_region(geom, solid_spacing, solid_angle):
                     add_contour(chain, f_type)
 
-            # 3. sparse infill
+            # sparse infill
             density = profile.infill_density
             if density > 0 and not plan.sparse.is_empty:
                 spacing = profile.nozzle_diameter / min(density, 1.0)
@@ -602,11 +548,11 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                                              z_prime=layer.z_prime, contours=contours))
         return out_layers
 
-    # -- trajectory ------------------------------------------------------------------------
+    # trajectory
     def generate_toolpath(self, model: UniversalSlicedModel, profile: MinimalPrintProfile) -> CLDataTrajectory:
         waypoints: List[CLDataWaypoint] = []
 
-        # We will keep track of the last point to calculate distance (dL)
+        # last point, for the distance dL
         last_pt = None
 
         for layer in self.generate_features(model, profile):
@@ -615,15 +561,15 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                 if not contour.points:
                     continue
 
-                # First point of the contour: is it a travel move?
+                # first point of the contour: travel or not
                 first_pt = contour.points[0]
                 first_norm = contour.normals[0]
 
-                # If we are jumping from a previous contour/layer and not continuous spiral, insert a travel move
+                # travel to the next contour unless in continuous spiral mode
                 if last_pt is not None and not profile.continuous_spiral:
                     dist_to_start = math.dist(last_pt, first_pt)
                     if dist_to_start > 1e-6:
-                        # Insert a travel move to the first point of this contour
+                        # travel move to the first point of this contour
                         waypoints.append(CLDataWaypoint(
                             x=first_pt[0], y=first_pt[1], z=first_pt[2],
                             i=first_norm[0], j=first_norm[1], k=first_norm[2],
@@ -634,8 +580,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                             layer_index=layer_idx
                         ))
 
-                # For continuous spiral or normal extrusion, add the first point of the contour
-                # If it's the very first point of the print, it's a travel move to get there
+                # first point of the contour; the very first point of the print is a travel move
                 if not waypoints:
                     waypoints.append(CLDataWaypoint(
                         x=first_pt[0], y=first_pt[1], z=first_pt[2],
@@ -647,7 +592,7 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
                         layer_index=layer_idx
                     ))
                 elif profile.continuous_spiral and last_pt is not None:
-                    # In continuous spiral mode, extrude directly to the first point of the new contour
+                    # spiral mode: extrude directly to the first point of the new contour
                     dl = math.dist(last_pt, first_pt)
                     if dl > 1e-6:
                         local_h = profile.layer_height
@@ -666,20 +611,20 @@ class StandardToolpathGenerator(BaseToolpathGenerator):
 
                 last_pt = first_pt
 
-                # Now iterate through the rest of the contour points and extrude
+                # extrude the rest of the contour
                 for idx, (pt, norm) in enumerate(zip(contour.points[1:], contour.normals[1:])):
-                    # offset by 1 since we are iterating from 1:
+                    # offset by 1: iteration starts at point 1
                     real_idx = idx + 1
 
                     dl = math.dist(last_pt, pt)
 
                     if dl > 1e-6:
-                        # Use local thickness if available, else nominal profile layer_height
+                        # local thickness if known, else the nominal layer height
                         local_h = profile.layer_height
                         if contour.thicknesses and len(contour.thicknesses) > real_idx:
                             local_h = contour.thicknesses[real_idx]
 
-                        # V_ext = dL * local_layer_height * nozzle_diameter
+                        # volume = dL * layer height * nozzle diameter
                         vol = dl * local_h * profile.nozzle_diameter
 
                         waypoints.append(CLDataWaypoint(

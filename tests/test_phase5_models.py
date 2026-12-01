@@ -12,7 +12,7 @@ from src.common.view_model import (Playback, effective_layers, head_item, layer_
 ALL = [s.key for s in FEATURE_STYLES]
 
 
-# ---------------------------------------------------------------- placement
+# placement
 def test_place_mesh_centres_and_drops_without_touching_the_input():
     src = trimesh.creation.box((10, 20, 30))
     src.apply_translation((50, 5, 100))
@@ -40,7 +40,7 @@ def test_place_mesh_offsets_and_flags():
     assert np.allclose(rotation_matrix(0, 0, 0), np.eye(4))
 
 
-# ---------------------------------------------------------------- layer range / playback
+# layer range / playback
 def _wp(layer, x=0.0, travel=False, feature="outer_wall"):
     return CLDataWaypoint(x=x, y=0.0, z=layer * 0.2, layer_index=layer, is_travel_move=travel,
                           feature_type=feature, extrusion_volume=0.0 if travel else 1.0,

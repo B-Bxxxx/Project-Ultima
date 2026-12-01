@@ -18,7 +18,7 @@ from tests.test_function_origin import dist_to_polyline
 FUNCS = load_function_dir(os.path.join(os.path.dirname(__file__), "..", "config", "functions"))
 
 
-# ------------------------------------------------------------------------------------- unit
+# unit
 def _circle(n=2000, z_amp=0.3):
     t = np.linspace(0, 2 * np.pi, n)
     return np.c_[10 * np.cos(t), 10 * np.sin(t), z_amp * np.sin(5 * t)]
@@ -77,7 +77,7 @@ def test_a_turning_tool_axis_keeps_points():
     assert kept_ignore == 2 and kept_axis >= 4          # the axis criterion adds points where the turn is not linear
 
 
-# ------------------------------------------------------------------------------- integration
+# integration
 def _model(name, mesh, h=0.4, **extra):
     p = FUNCS[name].to_slicer_params({})
     p.update({"layer_height": h, "transition_height": 6.0, "contour_tolerance": 0.0, **extra})   # Stage 2 test: dense Stage 1 input
@@ -133,7 +133,7 @@ def test_high_resolution_part_has_few_tiny_segments():
     assert np.mean(d < 0.5 * prof.min_segment_length) < 0.05
 
 
-# -------------------------------------------------------------------- one-directional walls
+# one-directional walls
 def _signed_area(pts):
     p = np.asarray(pts)[:, :2]
     return 0.5 * float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]))
@@ -161,7 +161,7 @@ def test_input_ring_direction_does_not_matter():
         assert _signed_area(list(poly.exterior.coords)) > 0
 
 
-# --------------------------------------------------------------------------------------- seam
+# seam
 def test_start_at_seam_picks_the_extreme_vertex_and_keeps_the_direction():
     from src.stage2_toolpath.contour_generator import start_at_seam
     sq = [(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)]                       # CCW square

@@ -8,10 +8,7 @@ from src.stage3_kinematics.head_solver import SwivelHeadXYZBCSolver
 from src.common.schemas import MachineConfig, CLDataTrajectory, CLDataWaypoint
 
 def test_math_validation_custom_expressions():
-    # We will test 3 functions:
-    # 1. Paraboloid: z = 0.05*(x^2 + y^2)
-    # 2. Saddle: z = 0.04*(x^2 - y^2)
-    # 3. Trig Wave: z = 2.5*sin(0.2*x)*cos(0.2*y)
+    # test 3 functions: paraboloid 0.05*(x^2+y^2), saddle 0.04*(x^2-y^2), wave 2.5*sin(0.2*x)*cos(0.2*y)
 
     mesh = trimesh.creation.box(extents=(20, 20, 20))
     # We just need the strategy, we'll probe it manually without slicing
@@ -93,17 +90,9 @@ def test_math_validation_kinematics_roundtrip():
         P_mach = np.array([x_m, y_m, z_m])
         P_pivot = np.array(pivot)
 
-        # The Inverse kinematics calculated:
-        # P_c = R_C @ P_part
-        # V_pivot = P_c - P_pivot
-        # V_rot = R_B @ V_pivot
-        # P_mach = P_pivot + V_rot
+        # inverse kinematics: P_c = R_C @ P_part, V_rot = R_B @ (P_c - P_pivot), P_mach = P_pivot + V_rot
 
-        # Reverse:
-        # V_rot = P_mach - P_pivot
-        # V_pivot = R_B_inv @ V_rot
-        # P_c = V_pivot + P_pivot
-        # P_part = R_C_inv @ P_c
+        # reverse the same steps to get P_part
 
         R_B_inv = R_B.T
         R_C_inv = R_C.T
@@ -113,8 +102,7 @@ def test_math_validation_kinematics_roundtrip():
         P_c = V_pivot + P_pivot
         P_part = R_C_inv @ P_c
 
-        # Tool normal N_m is always [0, 0, 1] for the machine tool
-        # N_part = R_C_inv * R_B_inv * [0, 0, 1]
+        # tool normal is always [0, 0, 1]: N_part = R_C_inv * R_B_inv * [0, 0, 1]
         N_part = R_C_inv @ (R_B_inv @ np.array([0, 0, 1]))
 
         return P_part, N_part
@@ -182,9 +170,7 @@ def test_math_validation_swivel_head_kinematics_roundtrip():
         P_mach = np.array([x_m, y_m, z_m])
         P_pivot = np.array(pivot)
 
-        # Inverse mapping from head_solver:
-        # offset = P_pivot - R_C @ (R_B @ P_pivot)
-        # P_mach = P_part + offset
+        # head solver inverse: P_mach = P_part + (P_pivot - R_C @ (R_B @ P_pivot))
 
         offset = P_pivot - R_C @ (R_B @ P_pivot)
         P_part = P_mach - offset

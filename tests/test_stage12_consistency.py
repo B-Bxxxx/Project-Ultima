@@ -166,8 +166,7 @@ def test_solve_forward_z_is_exact_inverse_of_undeform():
 
 
 def test_solve_forward_z_handles_any_negative_field_exactly():
-    # A V-groove f = -k|x| with |f| up to 7.5 and transition_height 5 used to end in "did not converge"
-    # (the old fixed-point iteration needs |f| < T); the closed form has no such limit for f < T.
+    # a V-groove with |f| up to 7.5 and transition_height 5 used to fail to converge; the closed form has no such limit
     strat = build_strategy("planar", trimesh.creation.box(extents=(10, 10, 10)), {"layer_height": 1.0, "transition_height": 5.0})
     s0 = strat.start_z
     rng = np.random.default_rng(1)

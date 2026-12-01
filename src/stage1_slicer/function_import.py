@@ -26,7 +26,7 @@ MAX_DATA_POINTS = 500_000
 DEFAULT_GRID_RESOLUTION = 64
 
 
-# ------------------------------------------------------------------------------------ fields
+# fields
 @dataclass
 class GridField:
     """Regular grid f(x_i, y_j) with bilinear interpolation and clamping outside the grid."""
@@ -95,7 +95,7 @@ class ExpressionField:
         return evaluate_compiled(self._code, x, y, np.sqrt(x ** 2 + y ** 2), self.parameters)
 
 
-# --------------------------------------------------------------------------------- A. expression
+# A. expression
 def load_expression_file(path: str) -> str:
     """Reads and validates a single expression from a text or JSON file."""
     if os.path.getsize(path) > MAX_EXPRESSION_FILE_BYTES:
@@ -120,7 +120,7 @@ def load_expression_file(path: str) -> str:
     return expr
 
 
-# ------------------------------------------------------------------------------------ B. data
+# B. data
 _NUM = re.compile(r"^[\s+\-0-9.eE,;]+$")
 
 
@@ -201,7 +201,7 @@ def load_data_file(path: str, resolution: int = DEFAULT_GRID_RESOLUTION) -> Grid
     return _regular_grid(arr) or resample_scattered(arr, resolution)
 
 
-# ---------------------------------------------------------------------------------- preview
+# preview
 def preview_surface(field, bounds_xy: Sequence[float], n: int = 40, origin: Sequence[float] = (0.0, 0.0)):
     """
     Samples `field` (anything with evaluate(x, y)) on an n x n grid over (x0, x1, y0, y1).

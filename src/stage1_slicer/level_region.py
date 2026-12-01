@@ -10,7 +10,7 @@ from shapely.geometry import MultiLineString, Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import polygonize, unary_union
 
-# edges of a cell: 0 bottom (a-b), 1 right (b-c), 2 top (d-c), 3 left (a-d); corners a (x0,y0) b (x1,y0) c (x1,y1) d (x0,y1)
+# cell edges: 0 bottom (a-b), 1 right (b-c), 2 top (d-c), 3 left (a-d); corners a (x0,y0) b (x1,y0) c (x1,y1) d (x0,y1)
 # bit i of the case = corner i is inside (g >= 0)
 _CASES = {1: [(0, 3)], 2: [(0, 1)], 3: [(3, 1)], 4: [(1, 2)], 6: [(0, 2)], 7: [(2, 3)], 8: [(2, 3)],
           9: [(0, 2)], 11: [(1, 2)], 12: [(1, 3)], 13: [(0, 1)], 14: [(0, 3)]}

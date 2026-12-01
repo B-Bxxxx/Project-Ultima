@@ -60,7 +60,7 @@ class CenterlineStrategy(BaseSlicingStrategy):
                 logger.warning("centre line: the smallest bend radius (%.1f mm) is below the distance of the part from the curve "
                                "(%.1f mm): neighbouring layers cross each other inside the part", rmin, r)
 
-    # ------------------------------------------------------------------ guide curve, layer normals, frames
+    # guide curve, layer normals, frames
     def _build_frames(self) -> None:
         c = self.centerline
         T = c.tangents
@@ -161,7 +161,7 @@ class CenterlineStrategy(BaseSlicingStrategy):
         C = self.chart_of(V)
         return trimesh.Trimesh(vertices=np.stack([C[:, 1], C[:, 2], C[:, 0]], axis=1), faces=F, process=False)
 
-    # ------------------------------------------------------------------ BaseSlicingStrategy interface
+    # BaseSlicingStrategy interface
     def get_layer_count(self) -> int:
         return self.num_layers
 

@@ -11,17 +11,14 @@ from src.common.simplify import simplify_ring
 
 JOIN_TOLERANCE = 0.01          # mm: open ends this close are the same point (sliver triangles)
 MIN_CLIP_AREA = 0.01             # mm2: smaller clipped pieces are not printable
-MIN_CONTOUR_LENGTH = 0.05
+MIN_CONTOUR_LENGTH = 0.05      # mm: shorter traced contours are debris
 COPLANAR_TOL = 1e-6      # a mesh vertex this close to the slice plane = a face lies IN the plane
-COPLANAR_NUDGE = 1e-4    # the plane is then moved this far (along its normal) to one side      # mm: shorter traced contours are numerical debris
+COPLANAR_NUDGE = 1e-4    # the plane is then moved this far (along its normal) to one side
 
 
 @PluginRegistry.register("universal_field_slicer")
 class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
-    """
-    Universal slicing engine plugin acting as a geometric execution engine.
-    Utilizes decoupled strategies from math_strategies.py.
-    """
+    """Slicing engine plugin; the maths lives in the strategies of math_strategies.py."""
 
     @classmethod
     def get_parameter_schema(cls) -> List[SlicerPluginParameterSchema]:
@@ -64,51 +61,46 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
 
         strategy_name = parameters.get("strategy", parameters.get("mode", "planar"))
 
-        # Load the selected mathematical strategy
+        # selected strategy
         strategy = build_strategy(strategy_name, geometry, parameters)
 
-        # Metadata = input parameters + the RESOLVED values (mesh-derived start_z,
-        # end_z, pivot_y, ...), so Stage 2 rebuilds the strategy identically.
-        # Large numpy fields (vertex_deformations) are NOT stored: Stage 2 rebuilds
-        # them from the layer contours, and numpy arrays are not JSON-serializable.
+        # Metadata = input parameters + resolved values, so Stage 2 rebuilds the same strategy. Large numpy fields are not stored.
         metadata = {k: v for k, v in parameters.items() if k != "vertex_deformations"}
         metadata["strategy"] = strategy_name
         metadata.update(strategy.get_resolved_params())
 
-        # raw contours follow the (possibly very fine) mesh; drop points that move the outline < tol (mm)
-        # (external_field: Stage 2 rebuilds f from these contour points, so they must stay dense -> default off)
+        # drop contour points that move the outline less than tol (mm); external_field stays dense
         tol = float(parameters.get("contour_tolerance", 0.0 if strategy_name == "external_field" else 0.005))
         layers = []
 
 
-        # 2. Slice Mesh
+        # slice the mesh
         num_layers = strategy.get_layer_count()
         for layer_idx in range(num_layers):
             plane_origin, plane_normal = strategy.get_slice_plane(layer_idx)
 
-            # Slice the deformed mesh
+            # slice the deformed mesh
             path_2d = self._section(strategy.slice_source(layer_idx), plane_normal, plane_origin)
 
             if path_2d is None or len(path_2d) == 0:
                 continue
 
-            # Extract raw contours from intersection segments
+            # contours from the intersection segments
             contours = self._process_trimesh_segments_to_contours(path_2d)
-            # a plane that grazes a vertex leaves micro loops (a few microns long) - no material in them
+            # a plane grazing a vertex leaves micro loops without material
             contours = [c for c in contours if self._path_length(c.points) >= MIN_CONTOUR_LENGTH]
             region = strategy.layer_region(layer_idx)
-            if region is not None:                      # e.g. the partial base layers of the ramp transition mode
+            if region is not None:  # e.g. the partial base layers of the ramp mode
                 contours = self._clip_contours(contours, region, plane_origin[2], layer_idx)
                 if not contours:
                     continue
 
             if contours:
-                # Store default normals on the raw boundary contour so Stage 1 tests continue passing
-                # (Stage 2 will evaluate the true normals for perimeter/infill generation anyway)
+                # default normals on the raw contours (Stage 2 computes the true ones)
                 for contour in contours:
                     pts_d = np.asarray(contour.points, float)
                     undeformed = strategy.undeform_points(pts_d, layer_idx)
-                    if tol > 0.0:                                 # simplify the REAL 3D outline
+                    if tol > 0.0:  # simplify the real 3D outline
                         undeformed = simplify_ring(undeformed, tol)
                     xy = strategy.chart_points(undeformed, layer_idx)
                     contour.points = [tuple(map(float, p)) for p in undeformed]
@@ -127,7 +119,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
     @staticmethod
     def _clip_contours(contours: List[SpatialContour], region, z: float, layer_idx: int) -> List[SpatialContour]:
         """Intersects the closed rings of a layer with a shapely region; returns the outline rings (holes included)."""
-        from src.stage2_toolpath.contour_generator import rings_to_polygons     # pure function, shared nesting logic
+        from src.stage2_toolpath.contour_generator import rings_to_polygons  # pure function, shared nesting logic
         out: List[SpatialContour] = []
         for poly in rings_to_polygons(contours, layer_idx):
             part = poly.intersection(region)
@@ -142,11 +134,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
 
     @staticmethod
     def _section(mesh, normal, origin):
-        """
-        Plane section of the mesh. When a flat face lies exactly IN the plane (e.g. the top of a slab at a
-        mid-layer height) the section degenerates into open, broken loops. The plane is then moved by a
-        tiny nudge to the side that gives the larger section (the side with material), the result is closed.
-        """
+        """Plane section of the mesh. If a flat face lies in the plane, the plane is nudged to the side with material."""
         n = np.asarray(normal, float)
         o = np.asarray(origin, float)
         V = mesh.vertices
@@ -172,11 +160,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
         """
         Converts unordered line segments (N, 2, 3) into ordered SpatialContours.
         """
-        # Segments -> polylines by TRACING (every segment is used exactly once).
-        # Why not nx.find_cycle: a plane that passes through a mesh vertex, or two vertices that
-        # round to the same key, gives nodes of degree > 2 or zero-length (self-loop) edges; the
-        # first cycle found then skips part of the loop (jagged contour) or is a 1-edge loop that
-        # silently throws the whole ring away.
+        # trace segments into polylines; every segment is used once
         precision = 4
         exact = {}
         adj = {}
@@ -184,7 +168,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
             k1 = (round(float(p1[0]), precision), round(float(p1[1]), precision), round(float(p1[2]), precision))
             k2 = (round(float(p2[0]), precision), round(float(p2[1]), precision), round(float(p2[2]), precision))
             if k1 == k2:
-                continue                                   # zero-length segment
+                continue  # zero-length segment
             exact.setdefault(k1, p1)
             exact.setdefault(k2, p2)
             adj.setdefault(k1, []).append(k2)
@@ -210,7 +194,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
                 path.append(nxt)
                 cur = nxt
 
-        # open paths first (they start at nodes of odd degree), then the closed loops
+        # open paths first (odd degree nodes), then closed loops
         order = [k for k in adj if len(adj[k]) % 2 == 1] + list(adj)
         contours = []
         for start in order:
@@ -226,11 +210,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
 
     @staticmethod
     def _join_open_ends(contours: List[SpatialContour], tol: float) -> List[SpatialContour]:
-        """
-        A thin sliver triangle can put two section points a few microns apart that are NOT the same key
-        after rounding; the ring then ends in two open pieces. Open pieces whose end points are closer
-        than `tol` are chained (and a piece whose own ends are that close is closed).
-        """
+        """Chains open pieces whose end points are closer than tol (sliver triangles) and closes a piece whose own ends meet."""
         def is_open(c):
             return len(c.points) >= 2 and math.dist(c.points[0], c.points[-1]) > 1e-9
 
@@ -241,7 +221,7 @@ class UniversalFieldSlicerPlugin(BaseSlicerPlugin):
             P = list(cur.points)
             while True:
                 if math.dist(P[0], P[-1]) <= tol and len(P) > 2:
-                    P.append(P[0])                                   # own ends meet -> close the ring
+                    P.append(P[0])  # own ends meet: close the ring
                     break
                 best = None
                 for j, o in enumerate(pieces):

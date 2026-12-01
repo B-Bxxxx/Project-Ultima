@@ -1,10 +1,9 @@
 """
-"5. G-Code Check" tab: reads G-code back and draws the path the firmware really takes over the PART (or the machine),
-re-centred, with the moves that deviate from their straight line marked red. Logic: src/common/gcode_check.py.
+"5. G-Code Check" tab: reads G-code back and draws the path the firmware takes over the part (or the machine),
+with moves that deviate from their straight line marked red. Logic: src/common/gcode_check.py.
 
-The layer range, the feature filter, the playback (slider, speed, play, step) are NOT here: the one control panel of the main window
-drives every viewer. This tab only offers what is specific to a G-code check (file, frame, tolerance) and draws what the panel asks
-for: `render(lo, hi, a, shown, vis)`.
+Layer range, feature filter and playback come from the main window panel; this tab only has file, frame and tolerance.
+
 """
 import os
 from typing import Callable, Optional
@@ -25,15 +24,15 @@ BAD_COLOR = (1.0, 0.15, 0.15, 1.0)
 KNOWN = {s.key for s in FEATURE_STYLES}
 
 
-MOTION_MAX_SEGMENTS = 300000         # above this many segments the machine-motion view draws every n-th one (fixed n)
-BASE_CHUNK = 16                      # layers per cached chunk of the playback view
+MOTION_MAX_SEGMENTS = 300000  # above this many segments the machine-motion view draws every n-th one
+BASE_CHUNK = 16  # layers per cached chunk of the playback view
 
 
 class CheckTab(QWidget):
     """`machine_provider()` returns (solver, MachineConfig, MachineSpec) of the selected machine; `gcode_provider()` the last G-code."""
 
-    loaded = pyqtSignal()                    # a new G-code was read (the panel re-reads the layer count)
-    settings_changed = pyqtSignal()          # frame / tolerance / marking changed (the panel asks for a redraw)
+    loaded = pyqtSignal()  # a new G-code was read
+    settings_changed = pyqtSignal()  # frame / tolerance / marking changed
 
     def __init__(self, machine_provider: Callable, gcode_provider: Callable[[], Optional[str]], parent=None):
         super().__init__(parent)
@@ -41,8 +40,8 @@ class CheckTab(QWidget):
         self.rc: Optional[Reconstruction] = None
         self.title = ""
         self._items = []
-        self._base = None                    # (key, items): the complete layers below the head's layer, rebuilt only when the key changes
-        self._args = None                    # the last render(...) request
+        self._base = None  # (key, items): complete layers below the head, rebuilt only when the key changes
+        self._args = None  # the last render(...) request
         self._warns = []
         self._lines = []
         lay = QVBoxLayout(self)
@@ -87,7 +86,7 @@ class CheckTab(QWidget):
         self.txt.setStyleSheet("font-family: monospace;")
         lay.addWidget(self.txt)
 
-    # ------------------------------------------------------------------ loading
+    # loading
     def check_generated(self):
         text = self.gcode_provider()
         if not text:
@@ -106,7 +105,7 @@ class CheckTab(QWidget):
             solver, cfg, _spec = self.machine_provider()
             moves, warns = parse_gcode(text)
             self.rc = reconstruct(moves, solver, cfg)
-        except Exception as e:                      # a bad file must never break the GUI
+        except Exception as e:  # a bad file must never break the GUI
             self.rc = None
             self.txt.setPlainText(f"Error: {e}")
             self.loaded.emit()
@@ -121,7 +120,7 @@ class CheckTab(QWidget):
         self.frame_view()
         self.loaded.emit()
 
-    # ------------------------------------------------------------------ the panel's questions
+    # questions of the panel
     def has_data(self) -> bool:
         return self.rc is not None
 
@@ -167,7 +166,7 @@ class CheckTab(QWidget):
                 f"line {mv.line} | layer {mv.layer} | {mv.feature} | E {mv.extrusion:.5f} | F {mv.feed:.0f}\n"
                 f"path on the part {lp:.2f} mm | E per mm of path {e_mm} | firmware length (6D) {l6:.2f} | tip speed / F = {rho}")
 
-    # ------------------------------------------------------------------ settings of this tab
+    # settings of this tab
     def _frame_changed(self, *_):
         if self.rc is not None:
             self._clear_base()
@@ -183,7 +182,7 @@ class CheckTab(QWidget):
             self._summary()
         self.settings_changed.emit()
 
-    # ------------------------------------------------------------------ data for drawing
+    # data for drawing
     def _rebuild_points(self):
         rc = self.rc
         mi = rc.move_of_point
@@ -207,7 +206,7 @@ class CheckTab(QWidget):
         lines += ["! " + w for w in rc.warnings + list(getattr(self, "_warns", []))[:5]]
         self.txt.setPlainText("\n".join(lines))
 
-    # ------------------------------------------------------------------ drawing
+    # drawing
     def _clear_base(self):
         if self._base is not None:
             for it in self._base[1]:
@@ -220,7 +219,7 @@ class CheckTab(QWidget):
         P = self.rc.part if self.cmb_frame.currentIndex() == 0 else self.rc.machine
         sel = ~np.array([self.rc.moves[max(i, 0)].feature == "travel" for i in self.rc.move_of_point])
         Q = P[sel] if sel.any() else P
-        if self.cmb_frame.currentIndex() == 2:                   # fixed view: the whole machine-frame range of the print + the table
+        if self.cmb_frame.currentIndex() == 2:  # fixed view: the machine-frame range of the print plus the table
             r = self._table_radius()
             Q = np.vstack([Q + [r, r, 0], Q - [r, r, 0]])
         lo, hi = Q.min(axis=0), Q.max(axis=0)
@@ -243,9 +242,7 @@ class CheckTab(QWidget):
             feat = self._feat_arr[idx]
             keep = (feat != "travel") & (np.isin(feat, list(vis)) | ~np.isin(feat, list(KNOWN)))
         idx = idx[keep]
-        # Thinning (only for very long prints) must not change while the print advances: a stride that depends on the number of
-        # segments drawn so far picks different segments in every frame and the picture shimmers. It depends on the whole print only and
-        # keeps the segments whose index is a multiple of it, so the drawn set only ever grows.
+        # the thinning depends on the whole print only, so the picture does not shimmer
         stride = len(rc.part) // MOTION_MAX_SEGMENTS + 1
         if stride > 1:
             idx = idx[idx % stride == 0]
@@ -272,7 +269,7 @@ class CheckTab(QWidget):
             self._items.append(it)
         tip = pose[:3]
         it = gl.GLLinePlotItem(pos=np.array([tip, tip + [0, 0, 25.0]], np.float32), color=(1, 1, 1, 1), mode="lines", width=2)
-        self.view.addItem(it)                                          # the Z carriage / nozzle axis line (machine frame)
+        self.view.addItem(it)  # Z carriage / nozzle axis line (machine frame)
         self._items.append(it)
         head = gl.GLScatterPlotItem(pos=np.array([tip], np.float32), size=10, color=(1, 1, 1, 1))
         self.view.addItem(head)
@@ -330,9 +327,7 @@ class CheckTab(QWidget):
             self._clear_base()
             self._items = []
         else:
-            # Complete layers are cached in chunks of BASE_CHUNK layers and only the NEW chunk is drawn when the head advances (a rebuild of
-            # everything below the head at every layer made the playback slower and slower). The few layers of the unfinished chunk are
-            # redrawn each frame.
+            # finished layers are cached in chunks; the unfinished chunk is redrawn each frame
             cut = (head_layer // BASE_CHUNK) * BASE_CHUNK
             key = (id(rc), self.cmb_frame.currentIndex(), mark, self.tol.value(), a, frozenset(vis))
             if self._base is None or self._base[0] != key or self._base[2] > cut:

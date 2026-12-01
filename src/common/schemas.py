@@ -18,7 +18,7 @@ class MinimalPrintProfile(BaseModel):
     """
     model_config = ConfigDict(populate_by_name=True)
 
-    # --- geometry / shells ---
+    # geometry / shells
     num_perimeters: int = Field(
         2, ge=0, validation_alias=AliasChoices("num_perimeters", "wall_count"),
         description="Number of perimeters (walls). Profile files may also call it 'wall_count'.")
@@ -50,14 +50,14 @@ class MinimalPrintProfile(BaseModel):
     rotary_home: Dict[str, float] = Field(default_factory=dict, description="Machine value written for a rotary axis in the end block (default 0; B: its level-table value)")
     rotary_axes: str = Field("BC", description="Letters of the rotary axes written to the G-code when include_rotary_axes is on, in this order (A, B, C; e.g. 'BC', 'AC', 'B')")
 
-    # --- speeds (mm/min) ---
+    # speeds (mm/min)
     print_speed: float = Field(1500.0, gt=0.0, description="Feedrate of extruding moves in mm/min")
     travel_speed: float = Field(3000.0, gt=0.0, description="Feedrate of travel moves in mm/min")
     z_speed: float = Field(1200.0, gt=0.0, description="Feedrate of the Z-hop moves in mm/min")
     retract_speed: float = Field(2400.0, gt=0.0, description="Feedrate of the retraction (before a travel) in mm/min")
     unretract_speed: Optional[float] = Field(None, gt=0.0, description="Feedrate of the un-retraction / priming (right before printing resumes) in mm/min; defaults to retract_speed")
 
-    # --- travel behaviour ---
+    # travel behaviour
     retract_distance: float = Field(0.8, ge=0.0, description="Retraction distance in mm before a travel (0 disables retraction)")
     unretract_distance: Optional[float] = Field(None, ge=0.0, description="Filament pushed back in mm right before printing resumes (0 = no prime move); defaults to retract_distance")
     z_hop: float = Field(0.4, ge=0.0, description="Z-hop height in mm during travel moves (0 disables the hop)")

@@ -46,7 +46,7 @@ def _fit_to_limits(deg, lo, hi):
 class GenericChainSolver(BaseKinematicSolver):
     pose_columns = 6                  # refine passes [x, y, z, b, c, a] (the hand-written solvers get the 5-column pose)
 
-    # ------------------------------------------------------------------ helpers
+    # helpers
     @staticmethod
     def _chain(config: MachineConfig) -> Chain:
         if not config.chain:
@@ -172,7 +172,7 @@ class GenericChainSolver(BaseKinematicSolver):
         s = np.linalg.solve(A, -f0[:, :, None])[:, :, 0]
         return {a: s[:, k] for k, a in enumerate(LINEAR_NAMES)}
 
-    # ------------------------------------------------------------------ solver interface
+    # solver interface
     def solve(self, trajectory: CLDataTrajectory, config: MachineConfig) -> MachineTrajectory:
         ch = self._chain(config)
         wps = list(trajectory.waypoints)

@@ -33,7 +33,7 @@ def _slice(params, mesh=None):
     return PluginRegistry.get_plugin("universal_field_slicer")().slice(mesh or _part(), params)
 
 
-# -- the region extraction ---------------------------------------------------------------------
+# the region extraction
 def _grid(n=101):
     X = np.linspace(-10, 10, n)
     Y = np.linspace(-10, 10, n)
@@ -59,7 +59,7 @@ def test_marching_squares_saddle_is_resolved_with_the_centre_value():
     assert len(marching_segments(X, Y, G)) == 2
 
 
-# -- the default stays untouched --------------------------------------------------------------------
+# the default stays untouched
 def test_standard_mode_is_the_default_and_unchanged():
     p = {**LINEAR, "transition_height": 2.0}
     s = build_strategy("custom_expr", _part(), p)
@@ -78,7 +78,7 @@ def test_unknown_mode_and_non_function_strategies_are_rejected():
         build_strategy("progressive_tilt", _part(), {"layer_height": 0.4, "transition_mode": "ramp"})
 
 
-# -- the ramp geometry -------------------------------------------------------------------------------
+# the ramp geometry
 def test_ramp_layers_are_planar_and_full_layers_follow_the_function_with_constant_thickness():
     s = build_strategy("custom_expr", _part(), RAMP)
     assert isinstance(s, RampCustomExpressionStrategy) and s.ramp_layers > 0
@@ -179,7 +179,7 @@ def test_stage2_rebuilds_the_same_strategy_and_the_pipeline_runs_clean(caplog):
     assert ramp_z == {round(s1._ramp_top(k), 6) for k in range(s1.ramp_layers)}
 
 
-# -- the point of the mode ---------------------------------------------------------------------------
+# the point of the mode
 def test_ramp_reaches_a_large_function_value_where_the_standard_transition_cannot():
     big = {"strategy": "custom_expr", "expression": "0.25*(x+12)", "expression_params": {}, "layer_height": 0.3}   # f up to 6 mm
     std = _slice({**big, "transition_height": 1.5})
@@ -265,8 +265,7 @@ def test_overhang_material_below_the_first_full_layer_is_not_lost_pre_layers():
 
 
 def test_a_face_exactly_in_the_slice_plane_still_gives_closed_loops():
-    # Part69: its slab top (z = 7.5) lies exactly in the mid-plane of layer 37 (0.1 + 0.2 * 37); without the
-    # nudge the section is a closed loop plus two open 3-point fragments ("skipping an open contour")
+    # Part69: the slab top (z = 7.5) lies in the mid-plane of layer 37; without the nudge the section has open fragments
     mesh = trimesh.load(os.path.join(os.path.dirname(__file__), "data", "part69_coplanar_face.stl"))
     model = PluginRegistry.get_plugin("universal_field_slicer")().slice(mesh, {"strategy": "planar", "layer_height": 0.2})
     layer = next(l for l in model.layers if l.layer_index == 37)

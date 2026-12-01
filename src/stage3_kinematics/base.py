@@ -13,8 +13,8 @@ def tool_alignment(wp, tool_axis) -> float:
     return float(np.clip(np.dot(n, d) / (nn * dn), -1.0, 1.0))
 
 
-C_HOLD_B_DEG = 0.006        # below this tilt (the 1e-4 rad of the solvers) C is undefined: it keeps its previous value. A larger
-                            # threshold makes C jump where B crosses it and the firmware then spins the table inside one segment
+# below this tilt C is undefined and keeps its previous value (a larger threshold makes C jump)
+C_HOLD_B_DEG = 0.006
 
 
 def resolve_c_angles(raw_c_rad, b_deg, waypoints, c_min: float, c_max: float, hold_b_deg: float = C_HOLD_B_DEG):
@@ -61,21 +61,17 @@ DEAD_ZONE_HYSTERESIS = 1.5
 def resolve_branches(raw_c_rad, b_deg, waypoints, b_lo: float, b_hi: float, c_lo: float, c_hi: float,
                      dead_zone_deg: float = 0.0, hold_b_deg: float = C_HOLD_B_DEG, tolerance_deg: float = 0.0):
     """
-    Tilt B and azimuth C (deg) of a trajectory, given the canonical branch (B >= 0, C = azimuth) of every point.
+    Tilt B and azimuth C (deg) of a trajectory, from the canonical branch (B >= 0) of every point.
 
-    The same nozzle direction has a second form: (-B, C + 180). Where the tilt direction reverses (the layer normal crosses
-    the vertical along a ridge), B can simply pass through zero with C unchanged instead of C turning by 180 deg in a short
-    move - which the firmware would draw as a half circle. So inside a move chain each point takes the form whose C is
-    nearest to the previous C (tie: the nearer B), as long as -B is inside [b_lo, b_hi]. A new chain (travel move) starts with
-    B >= 0 and C closest to zero, as before (see resolve_c_angles).
-    Dead zone: a tilt below `dead_zone_deg` is replaced by B = 0 (nozzle vertical, the azimuth is held): the nozzle axis may
-    deviate that much from the surface normal (Stage 4 corrects the thickness with tool_alignment).
-    The dead zone has hysteresis (`DEAD_ZONE_HYSTERESIS`): it is entered below the dead-zone tilt but left only above 1.5 times
-    that, so a tilt that oscillates around the threshold (a rounded ridge with near-vertical layers) does not make the head turn on
-    the spot every time it crosses it.
-    Orientation smoothing (`tolerance_deg` > 0): after the branches are chosen, B and C of every chain are replaced by the smoothest
-    curve that keeps the nozzle axis within `tolerance_deg` of the wanted direction (see `smooth_orientation`).
+    - Branch: the same direction also has the form (-B, C + 180). Inside a move chain each point takes the form whose C is
+      nearest to the previous C (if -B is inside [b_lo, b_hi]), so C does not turn by 180 deg in a short move.
+      A new chain (travel move) starts with B >= 0 and C closest to zero (see resolve_c_angles).
+    - Dead zone: a tilt below dead_zone_deg becomes B = 0 (the azimuth is held). It is left only above 1.5 times that
+      (DEAD_ZONE_HYSTERESIS), so a tilt oscillating around the threshold does not turn the head every time.
+    - Smoothing (tolerance_deg > 0): B and C of every chain become the smoothest curve that keeps the nozzle axis within
+      tolerance_deg of the wanted direction (see smooth_orientation).
     Returns (b_list, c_list).
+
     """
     import logging
     hold = max(hold_b_deg, dead_zone_deg)

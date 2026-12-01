@@ -64,8 +64,7 @@ def test_slice_is_independent_of_the_position_on_the_bed(name):
     assert len(m0.layers) == len(m1.layers)
     # Stage 1: every boundary contour is the same curve, only moved (Z unchanged)
     n = len(m0.layers)
-    # the top layers are skipped: the plane there grazes the deformed top cap (nearly parallel), the cut is ill-conditioned
-    # and float noise alone moves it (docs/PITFALLS.md #42)
+    # skip the top layers: the plane grazes the deformed top cap and float noise moves it (PITFALLS #42)
     for l0, l1 in list(zip(m0.layers, m1.layers))[:n - TOP_SKIP]:             # contour order / resampling start may differ: compare as sets
         A = [np.asarray(c.points) + [SHIFT[0], SHIFT[1], 0.0] for c in l0.contours if c.feature_type == "boundary"]
         B = [np.asarray(c.points) for c in l1.contours if c.feature_type == "boundary"]

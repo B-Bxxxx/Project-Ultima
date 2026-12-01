@@ -19,8 +19,7 @@ def base_config():
     )
 
 def test_flat_layer(base_config):
-    # Test a simple vertical tool (normal = 0, 0, 1)
-    # B and C should be 0
+    # a vertical tool (normal 0, 0, 1): B and C are 0
     solver = TrunnionXYZBCSolver()
 
     traj = CLDataTrajectory(waypoints=[
@@ -33,9 +32,7 @@ def test_flat_layer(base_config):
     assert state.b == pytest.approx(0.0)
     assert state.c == pytest.approx(0.0)
 
-    # Machine XYZ should match input XYZ because part doesn't rotate and there's no eccentricity
-    # wait, if B=0, C=0, then V = (P - Pivot). R_B(0) R_C(0) V = V.
-    # P_mach = Pivot + V = Pivot + P - Pivot = P.
+    # B = C = 0: the machine XYZ equals the input XYZ (no eccentricity)
     assert state.x == pytest.approx(10.0)
     assert state.y == pytest.approx(20.0)
     assert state.z == pytest.approx(30.0)
@@ -43,8 +40,7 @@ def test_flat_layer(base_config):
 def test_tilted_surface(base_config):
     solver = TrunnionXYZBCSolver()
 
-    # Normal is tilted 45 deg around X.
-    # Normal vector N = (0, -sin(45), cos(45))
+    # normal tilted 45 deg around X: N = (0, -sin(45), cos(45))
     i = 0.0
     j = -np.sin(np.radians(45))
     k = np.cos(np.radians(45))
@@ -56,8 +52,6 @@ def test_tilted_surface(base_config):
     result = solver.solve(traj, base_config)
     state = result.states[0]
 
-    # Since normal tilts down Y, B axis (tilt around Y) must be used.
-    # With the corrected trunnion derivation (I=-sinBcosC, J=sinBsinC, K=cosB)
-    # J = sin(45)sin(C) -> -sin(45) = sin(45)sin(C) -> sin(C) = -1 -> C = -90 deg.
+    # The normal tilts along Y, so B is used; J = sin(B) sin(C) gives sin(C) = -1, C = -90 deg.
     assert state.b == pytest.approx(45.0)
     assert state.c == pytest.approx(-90.0)

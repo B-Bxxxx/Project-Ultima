@@ -85,7 +85,7 @@ class ViewCube(QWidget):
         self.show()
         self.raise_()
 
-    # ------------------------------------------------------------------ camera
+    # camera
     def angles(self) -> Tuple[float, float]:
         return float(self.view.opts["azimuth"]), float(self.view.opts["elevation"])
 
@@ -133,7 +133,7 @@ class ViewCube(QWidget):
             self.update()
         self._reposition()
 
-    # ------------------------------------------------------------------ geometry
+    # geometry
     def _center(self) -> QPointF:
         return QPointF(SIZE / 2.0, SIZE / 2.0 + 2.0)
 
@@ -187,7 +187,7 @@ class ViewCube(QWidget):
                 return ("cell", fi, i, j, direction)
         return None
 
-    # ------------------------------------------------------------------ painting
+    # painting
     def paintEvent(self, _ev) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -252,7 +252,7 @@ class ViewCube(QWidget):
                        int(Qt.AlignmentFlag.AlignCenter), label)
         p.end()
 
-    # ------------------------------------------------------------------ mouse
+    # mouse
     def mouseMoveEvent(self, ev) -> None:
         hit = self.hit_test(ev.position())
         new = None if hit is None else (("cell", hit[1], hit[2], hit[3]) if hit[0] == "cell" else ("arrow", hit[1]))
@@ -282,7 +282,7 @@ class ViewCube(QWidget):
     def wheelEvent(self, ev) -> None:
         ev.ignore()                                  # zoom the 3D view
 
-    # ------------------------------------------------------------------ placement
+    # placement
     def eventFilter(self, obj, ev) -> bool:
         if obj is self.view and ev.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self._reposition()

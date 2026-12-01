@@ -82,7 +82,7 @@ def test_refine_works_with_six_pose_columns():
     assert S.shape[1] == 6
 
 
-# ------------------------------------------------------------- 4 axis (one rotary): extrusion correction
+# 4 axis (one rotary): extrusion correction
 def test_four_axis_nozzle_is_not_along_the_normal_and_extrusion_is_corrected():
     c = cfg(table=[{"axis": "A", "type": "rotary", "origin": [0, 0], "min": -90, "max": 90}])
     tr = CLDataTrajectory(waypoints=[wp(0, 0, 0, [0, 0, 1]), wp(1, 0, 0, [0, np.sin(0.4), np.cos(0.4)]),      # reachable (about X)
@@ -97,7 +97,7 @@ def test_four_axis_nozzle_is_not_along_the_normal_and_extrusion_is_corrected():
     assert all(" A" in l and " B" not in l and " C" not in l for l in text.splitlines() if l.startswith("G1 X"))
 
 
-# ------------------------------------------------------------- range and winding
+# range and winding
 def test_continuous_follows_the_range():
     j = lambda lo, hi, **kw: Chain.parse({"tool": LIN, "table": [{"axis": "C", "type": "rotary", "origin": [0, 0], "min": lo, "max": hi, **kw}]}).table[0]
     assert j(-360, 360).continuous and j(0, 360).continuous
@@ -115,7 +115,7 @@ def test_limited_c_does_not_wind_around():
     assert max(abs(s.c) for s in lim.states) <= 90 + 1e-9
 
 
-# ------------------------------------------------------------- the rules
+# the rules
 @pytest.mark.parametrize("bad", [
     {"axis": "A", "type": "rotary", "direction": [0, 1, 0]},                 # A turns about X
     {"axis": "B", "type": "rotary", "origin": [1, 2, 3]},                    # origin is 2 numbers

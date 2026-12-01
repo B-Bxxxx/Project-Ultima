@@ -71,7 +71,7 @@ def test_a_is_the_outer_axis_on_the_corexy_table():
     assert [j.axis for j in ch.table] == ["A", "B"] and [j.axis for j in ch.tool] == ["X", "Y", "Z"]
 
 
-# ------------------------------------------------------------- the form itself
+# the form itself
 def test_missing_or_empty_sections_are_left_out():
     for raw in ({}, {"head": {}}, {"head": None, "table": {}}, {"table": None}):
         ch = Chain.parse(raw)

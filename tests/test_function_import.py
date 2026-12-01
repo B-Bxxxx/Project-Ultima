@@ -21,7 +21,7 @@ def _write(tmp_path, name, text):
     return str(p)
 
 
-# ------------------------------------------------------------------ A. expression file
+# A. expression file
 def test_expression_file_text_comments_and_wrapping(tmp_path):
     p = _write(tmp_path, "f.txt", "# bump\n// another comment\n\n0.5 * np.sin(x / 5)\n  + 0.1 * y\n")
     assert load_expression_file(p) == "0.5 * np.sin(x / 5) + 0.1 * y"
@@ -61,7 +61,7 @@ def test_expression_field_evaluates_arrays_and_scalars():
         ExpressionField("__import__('os')")
 
 
-# ------------------------------------------------------------------ GridField
+# GridField
 def test_grid_field_is_exact_for_a_plane_and_clamps_outside():
     xs, ys = np.linspace(-10, 10, 5), np.linspace(-5, 5, 3)
     gx, gy = np.meshgrid(xs, ys)
@@ -88,7 +88,7 @@ def test_grid_field_validation_and_params_roundtrip():
     assert g.value_range == (0.0, 5.0) and g.bounds == (0.0, 2.0, 0.0, 1.0)
 
 
-# ------------------------------------------------------------------ B. data file
+# B. data file
 def test_data_file_regular_grid_with_header_and_any_order(tmp_path):
     rows = [(x, y, 2.0 * x + y) for y in (0, 1, 2) for x in (0, 1, 2, 3)]
     rows.reverse()
@@ -137,7 +137,7 @@ def test_preview_surface_stats_for_both_field_kinds():
     assert (lo, hi) == (0.0, 3.0)
 
 
-# ------------------------------------------------------------------ strategy end to end
+# strategy end to end
 def _plane_grid():
     xs, ys = np.linspace(-20, 20, 9), np.linspace(-20, 20, 9)
     gx, gy = np.meshgrid(xs, ys)
@@ -189,7 +189,7 @@ def test_grid_field_full_pipeline_with_json_safe_metadata():
     assert np.polyfit(xs, zs, 1)[0] == pytest.approx(-0.05, abs=0.005)
 
 
-# ------------------------------------------------------------------ point cloud -> function file -> toolpath
+# point cloud -> function file -> toolpath
 def _bowl_cloud(tmp_path, n=3000, seed=7):
     """An irregular (scattered, unsorted) point cloud of the bowl f = 0.01 (x^2 + y^2), as a csv with a header, an extra column and
     comment lines; the corners of the area are included so the grid covers the whole part."""

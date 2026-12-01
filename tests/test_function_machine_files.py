@@ -33,7 +33,7 @@ def _fn(**kw):
     return d
 
 
-# ------------------------------------------------------------------ ParamSpec
+# ParamSpec
 def test_param_spec_requires_default_and_validates_range_and_type():
     with pytest.raises(SpecError, match="'default' is missing"):
         ParamSpec.from_dict("a", {"label": "A"})
@@ -64,7 +64,7 @@ def test_resolve_values_applies_defaults_and_rejects_unknown_names():
         resolve_values(specs, {"c": 1})
 
 
-# ------------------------------------------------------------------ function files
+# function files
 def test_shipped_function_templates_load_and_planar_plus_tilt_are_the_defaults():
     specs = load_function_dir(FUNCS)
     assert set(specs) == {"Planar", "Progressive tilt", "Wave", "Conical", "Rounded ridge", "Ripple", "Dome (button)", "Centre line (tube)"} and not load_function_dir.errors
@@ -215,7 +215,7 @@ def test_invalid_json_and_missing_file_are_reported(tmp_path):
     assert list(specs) == ["T"] and "x.json" in load_function_dir.errors
 
 
-# ------------------------------------------------------------------ machine files
+# machine files
 def _m(**kw):
     d = {"format": "cam-machine", "version": 1, "name": "M", "kinematics": "planar_3axis_xyz",
          "axes": ["X", "Y", "Z"], "parameters": {}}
@@ -272,7 +272,7 @@ def test_machine_round_trip(tmp_path):
         save_machine_file(spec, str(out), {"b_axis_max": 999})
 
 
-# ------------------------------------------------------------------ tool alignment (Stage 3)
+# tool alignment (Stage 3)
 def _traj(i, j, k):
     wp = CLDataWaypoint(x=0, y=0, z=1, i=i, j=j, k=k, extrusion_volume=1.0, feedrate=1000.0, feature_type="outer_wall",
                         is_travel_move=False, layer_index=0)

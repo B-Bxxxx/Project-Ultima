@@ -1,14 +1,13 @@
 """
-G-code checker (Qt-free): reads a G-code file back and shows what the FIRMWARE will do with it.
+G-code checker (no Qt): reads G-code back and shows what the firmware will do with it.
 
     parse_gcode(text)                    G0/G1 moves with X Y Z A B C, F, E, ;LAYER and ; TYPE markers
-    reconstruct(moves, solver, config)   the way the nozzle really goes over the PART
+    reconstruct(moves, solver, config)   the path of the nozzle over the part
 
-The firmware moves all axes LINEARLY between two G-code points (Klipper cartesian6) and a continuous C axis takes the
-SHORTEST way to the target in G90. Every move is therefore cut into small steps in axis space (X Y Z A B C interpolated
-linearly, C by the shortest angle) and each step is sent through the solver's inverse (`to_part_batch`) to the part
-frame. A straight segment of the part that is deposited as an arc (C swinging by 180 deg while B ~ 0 ...) shows up as a
-large `deviation`: the distance of the interpolated path from the straight chord between the two G-code points.
+The firmware moves all axes linearly between two G-code points, and C takes the shortest way in G90.
+Every move is cut into small steps in axis space and mapped back to the part frame with the solver inverse.
+A straight part segment that is deposited as an arc shows up as a large deviation from the straight chord.
+
 """
 import math
 import re
@@ -142,7 +141,7 @@ def reconstruct(moves: Sequence[Move], solver, config, step_deg: float = 2.0, ma
     n = len(moves)
     cols = int(getattr(solver, "pose_columns", 5))
 
-    # the firmware's own position: a shortest-path axis ends at the equivalent angle nearest to where it stands
+    # firmware position: a shortest-path axis ends at the equivalent angle nearest to where it stands
     eff0 = np.zeros((n, 6))
     eff1 = np.zeros((n, 6))
     cur = moves[0].p0.copy()
@@ -217,10 +216,7 @@ def reconstruct(moves: Sequence[Move], solver, config, step_deg: float = 2.0, ma
 
 
 def table_map(solver, config, pose, tool_len: float = 0.0):
-    """Rigid map of the PART into the MACHINE frame for one machine pose (x y z a b c): machine = M @ part + t.
-
-    The solver's inverse (`to_part_batch`) is affine in X Y Z for fixed rotary values, so it is probed at the origin and the
-    three unit vectors. Returns (M, t); (identity, 0) if the solver has no inverse (no rotary axes)."""
+    """Rigid map of the part into the machine frame for one pose: machine = M @ part + t. Returns (M, t); identity if there is no inverse."""
     pose = np.asarray(pose, float)
     cols = int(getattr(solver, "pose_columns", 5))
     sel = [0, 1, 2, 4, 5] + ([3] if cols > 5 else [])

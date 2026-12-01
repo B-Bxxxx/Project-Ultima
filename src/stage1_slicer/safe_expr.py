@@ -101,8 +101,7 @@ def _validate(node: ast.AST, names: frozenset = frozenset()) -> None:
         return
 
     if isinstance(node, ast.Attribute):
-        # Only np.pi / math.pi / np.e / math.e as a value (function calls are
-        # handled in the Call branch and never reach here through func).
+        # only np.pi / math.pi / np.e / math.e as a value (calls are handled in the Call branch)
         _check_module_attr(node, MODULE_CONSTANTS)
         return
 
